@@ -505,3 +505,62 @@ fn api_errors_surface_with_exit_1() {
     assert_eq!(printed["errors"][0]["code"], "ERR_DUPLICATE_VALUE");
     assert_eq!(requests(&seen).len(), 1);
 }
+
+#[test]
+fn create_sends_ephemeral_only_when_flagged() {
+    let network = mock_id("network", "office");
+    for (extra, want) in [
+        (vec!["--ephemeral"], Some(json!(true))),
+        (vec![], None),
+    ] {
+        let (url, seen) = serve(vec![(
+            "/v1/join-keys".into(),
+            "200 OK",
+            key(&network, true).to_string(),
+        )]);
+        let mut args = vec![
+            "--json",
+            "join-key",
+            "create",
+            "ci-runner",
+            "--network",
+            &network,
+            "--no-ipv4",
+        ];
+        args.extend(extra.iter());
+        let out = dn(&url, &args);
+        assert!(out.status.success(), "{extra:?}: {out:?}");
+        let sent = requests(&seen);
+        assert_eq!(
+            sent[0].2.get("ephemeral").cloned().unwrap_or(Value::Null),
+            want.unwrap_or(Value::Null),
+            "{extra:?}"
+        );
+    }
+}
+
+#[test]
+fn get_and_list_show_ephemeral_only_when_set() {
+    let network = mock_id("network", "office");
+    let id = "dnjoin-P3RCTXN5LVFGBMJNYF2QHKWDOA";
+    let mut ephemeral = key(&network, false);
+    ephemeral["data"]["ephemeral"] = json!(true);
+    let (url, _) = serve(vec![(
+        "/v1/join-keys".into(),
+        "200 OK",
+        ephemeral.to_string(),
+    )]);
+    let out = dn(&url, &["join-key", "get", id]);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("Ephemeral:          yes\n"), "{stdout}");
+
+    // List uses a different page shape, so route list separately.
+    let mut list = ephemeral.clone();
+    list["data"] = json!([ephemeral["data"].clone()]);
+    let (url, _) = serve(vec![("/v1/join-keys".into(), "200 OK", list.to_string())]);
+    let out = dn(&url, &["join-key", "list"]);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("yes"), "{stdout}");
+}

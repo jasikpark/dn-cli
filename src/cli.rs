@@ -159,6 +159,12 @@ pub struct JoinKeyCreateArgs {
     /// are v6-only
     #[arg(long)]
     pub no_ipv4: bool,
+    /// Make every host enrolled with this key ephemeral: deleted automatically
+    /// once it stops checking in, usually within 1-2 hours. Suited to
+    /// short-lived machines like CI runners and containers. Blocked hosts are
+    /// never deleted this way. Can't be changed later.
+    #[arg(long)]
+    pub ephemeral: bool,
     /// When the key stops enrolling hosts, as an RFC 3339 timestamp in any
     /// UTC offset (2027-01-01T00:00:00Z, 2027-01-01T09:00:00-05:00). Omit
     /// for a key that never expires.

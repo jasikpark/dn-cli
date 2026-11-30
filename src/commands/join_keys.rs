@@ -27,7 +27,16 @@ use crate::output::{
 const MAX_NAME_CHARS: usize = 54;
 
 pub fn join_keys_list(client: &Client, page: &PageArgs, output: OutputMode) -> anyhow::Result<()> {
-    let headers = ["ID", "NAME", "NETWORK", "ROLE", "TAGS", "CIDRS", "EXPIRES"];
+    let headers = [
+        "ID",
+        "NAME",
+        "NETWORK",
+        "ROLE",
+        "TAGS",
+        "CIDRS",
+        "EXPIRES",
+        "EPHEMERAL",
+    ];
     let now = Timestamp::now();
     print_list(
         &client.list_join_keys(page)?,
@@ -214,6 +223,7 @@ fn build_create_body(
         ("roleID", args.role.as_ref().map(|r| json!(r))),
         ("tags", (!args.tag.is_empty()).then(|| json!(args.tag))),
         ("autoAssignCIDRs", (!cidrs.is_empty()).then(|| json!(cidrs))),
+        ("ephemeral", args.ephemeral.then(|| json!(true))),
         ("expiresAt", expires_at.map(|e| json!(e))),
     ];
     let mut body = json!({ "name": args.name.trim(), "networkID": network_id });
@@ -341,7 +351,18 @@ fn join_key_row(row: &Value, now: Timestamp) -> Vec<String> {
         joined_field(row, "tags"),
         joined_field(row, "autoAssignCIDRs"),
         expires_text(row, now),
+        ephemeral_text(row),
     ]
+}
+
+/// `ephemeral` for a person: `yes` for a host set to be deleted automatically,
+/// empty otherwise. Absent means not ephemeral — the API defaults it to false.
+fn ephemeral_text(data: &Value) -> String {
+    if data["ephemeral"] == true {
+        "yes".to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// `expiresAt` for a person: `never` for `null`, the timestamp otherwise,
@@ -382,6 +403,7 @@ fn details(data: &Value, role_name: Option<&str>, now: Timestamp) -> String {
         ("Role", role),
         ("Tags", joined_field(data, "tags")),
         ("Auto-assign CIDRs", joined_field(data, "autoAssignCIDRs")),
+        ("Ephemeral", ephemeral_text(data)),
         ("Expires", expires_text(data, now)),
         ("Created", str_field(data, "createdAt").to_string()),
         ("Modified", str_field(data, "modifiedAt").to_string()),
@@ -454,6 +476,7 @@ mod tests {
             tag: Vec::new(),
             cidr: Vec::new(),
             no_ipv4: false,
+            ephemeral: false,
             expires_at: None,
             expires_in: None,
         }
@@ -757,7 +780,8 @@ mod tests {
                 ROLE,
                 "env:ci",
                 "100.100.0.0/22, fdef:c0:c0:1::/80",
-                "2099-01-01T00:00:00Z"
+                "2099-01-01T00:00:00Z",
+                ""
             ]
         );
         let mut k = key();
@@ -766,6 +790,28 @@ mod tests {
         let row = join_key_row(&k, now());
         assert_eq!(row[3], "default");
         assert_eq!(row[6], "never");
+        k["ephemeral"] = json!(true);
+        assert_eq!(join_key_row(&k, now())[7], "yes");
+    }
+
+    #[test]
+    fn create_body_sends_ephemeral_only_when_set() {
+        let mut args = create_args("ci-runner");
+        let body = build_create_body(&args, NETWORK, None, None);
+        assert!(body.get("ephemeral").is_none(), "{body}");
+        args.ephemeral = true;
+        let body = build_create_body(&args, NETWORK, None, None);
+        assert_eq!(body["ephemeral"], json!(true), "{body}");
+    }
+
+    #[test]
+    fn details_shows_ephemeral_only_when_set() {
+        let mut k = key();
+        assert!(!details(&k, None, now()).contains("Ephemeral"));
+        k["ephemeral"] = json!(true);
+        let out = details(&k, None, now());
+        let row = out.lines().find(|l| l.starts_with("Ephemeral:")).unwrap();
+        assert!(row.trim_end().ends_with("yes"), "{row}");
     }
 
     #[test]
