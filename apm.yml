@@ -6,4 +6,10 @@ targets:
   - agent-skills
 dependencies:
   apm:
-    - inanna-malick/agent-skills/skills/proptest-praxis#fa2ce23d66a155833e227860699da18044341b3e # main
+    - inanna-malick/agent-skills/skills/proptest-praxis#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/proptest-campaign#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/mutation-challenger#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/root-and-branch#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/write-agent-prompts#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/write-plans#e148f75e91f240f6715d96e8994288c736eb4e8f # main
+    - inanna-malick/agent-skills/skills/write-reports#e148f75e91f240f6715d96e8994288c736eb4e8f # main
