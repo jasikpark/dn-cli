@@ -16,6 +16,18 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  apm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Frozen install is the CI-safe path: it refuses to deploy when the
+      # lockfile is out of sync or deployed files don't match recorded hashes.
+      - uses: microsoft/apm-action@64544310be26812256300543071bfbaa8bc93aad # v1.12.0
+        with:
+          apm-version: "0.39.1"
+          script: "install --frozen"
+
   test:
     runs-on: ubuntu-latest
     steps:

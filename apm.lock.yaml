@@ -1,11 +1,69 @@
-lockfile_version: '1'
-apm_version: 0.36.1
+lockfile_version: '4'
+apm_version: 0.39.1
+manifest_targets:
+- agent-skills
 dependencies:
+- repo_url: inanna-malick/agent-skills
+  name: mutation-challenger
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/mutation-challenger
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/mutation-challenger
+  - .agents/skills/mutation-challenger/LICENSE
+  - .agents/skills/mutation-challenger/SKILL.md
+  - .agents/skills/mutation-challenger/agents/openai.yaml
+  - .agents/skills/mutation-challenger/references/methods.md
+  deployed_file_hashes:
+    .agents/skills/mutation-challenger/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/mutation-challenger/SKILL.md: sha256:f7248c9196d0226c2fe211e0125ebe995fdaca11d168b69016a38fb35bf86b50
+    .agents/skills/mutation-challenger/agents/openai.yaml: sha256:4ea3501f979c29939a0706c83fd25f210be80d96beb0e47bae8b72e1e9fc6234
+    .agents/skills/mutation-challenger/references/methods.md: sha256:5c167ab3b40a06251239b735c42c9b4b743d872ded3ec9a22277c79fe582638d
+  content_hash: sha256:043cf905e8445eea0ad68574b76b993b444a8cc97c8e1ef2cb999529f2bac263
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- repo_url: inanna-malick/agent-skills
+  name: proptest-campaign
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/proptest-campaign
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/proptest-campaign
+  - .agents/skills/proptest-campaign/LICENSE
+  - .agents/skills/proptest-campaign/SKILL.md
+  - .agents/skills/proptest-campaign/agents/openai.yaml
+  - .agents/skills/proptest-campaign/references/contract-recon.md
+  - .agents/skills/proptest-campaign/references/methods.md
+  - .agents/skills/proptest-campaign/references/repo-archaeology.md
+  - .agents/skills/proptest-campaign/references/security-surfaces.md
+  deployed_file_hashes:
+    .agents/skills/proptest-campaign/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/proptest-campaign/SKILL.md: sha256:ecdba33a3f0017634050f1c2dd331ac15d0e0c56a7039fc6c6364e71fe1bd72e
+    .agents/skills/proptest-campaign/agents/openai.yaml: sha256:30e3d67d39748b8c41a135705dce192f4258de15ca1217d4ab1e2045064fe436
+    .agents/skills/proptest-campaign/references/contract-recon.md: sha256:01c839a208df8b830b1730194c68be8c42ac85754d6b66b9e18bb6a93c1d9f5c
+    .agents/skills/proptest-campaign/references/methods.md: sha256:57edbaa88070c0ba04f085c382c58bace8402ac5829bff8b612f6b88157e0449
+    .agents/skills/proptest-campaign/references/repo-archaeology.md: sha256:a1b39369f174ab9a47545021989f0a22029d6961790ad702ce2c9c0354a14915
+    .agents/skills/proptest-campaign/references/security-surfaces.md: sha256:6a5c5dfe9b6a82af4f7321e613b890098ddcc2779a9f127b47a9f9d62f7a4b69
+  content_hash: sha256:bc2a2f63836a2e34f89dca459e71085c69185c7604df34b6415b1fa2189e26c6
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
 - repo_url: inanna-malick/agent-skills
   name: proptest-praxis
   host: github.com
-  resolved_commit: fa2ce23d66a155833e227860699da18044341b3e
-  resolved_ref: fa2ce23d66a155833e227860699da18044341b3e
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
   version: unknown
   virtual_path: skills/proptest-praxis
   is_virtual: true
@@ -15,23 +73,245 @@ dependencies:
   - .agents/skills/proptest-praxis/LICENSE
   - .agents/skills/proptest-praxis/SKILL.md
   - .agents/skills/proptest-praxis/agents/openai.yaml
-  - .claude/skills/proptest-praxis
-  - .claude/skills/proptest-praxis/LICENSE
-  - .claude/skills/proptest-praxis/SKILL.md
-  - .claude/skills/proptest-praxis/agents/openai.yaml
+  - .agents/skills/proptest-praxis/references/domain-lenses.md
+  - .agents/skills/proptest-praxis/references/go.md
+  - .agents/skills/proptest-praxis/references/methods.md
+  - .agents/skills/proptest-praxis/references/python.md
+  - .agents/skills/proptest-praxis/references/rust-driver.md
+  - .agents/skills/proptest-praxis/references/rust.md
   deployed_file_hashes:
     .agents/skills/proptest-praxis/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
-    .agents/skills/proptest-praxis/SKILL.md: sha256:ff68a6cc83f39418ad50d8d821cba243d67a4aa653ad1def8f4fc89f5124cceb
+    .agents/skills/proptest-praxis/SKILL.md: sha256:0179d117f61d86e9c0e19cc4b7d3ba905fd5f0862c294fbca7f6f7fba7c44694
     .agents/skills/proptest-praxis/agents/openai.yaml: sha256:452c8fbf8b44c46880ca7f85c54e99aa41d3b44909f3185c8ef4e67c89d57a86
-    .claude/skills/proptest-praxis/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
-    .claude/skills/proptest-praxis/SKILL.md: sha256:ff68a6cc83f39418ad50d8d821cba243d67a4aa653ad1def8f4fc89f5124cceb
-    .claude/skills/proptest-praxis/agents/openai.yaml: sha256:452c8fbf8b44c46880ca7f85c54e99aa41d3b44909f3185c8ef4e67c89d57a86
-  content_hash: sha256:71144b2fd905b8c0b0686e69e1aaab9e75bbdce5c601595eb524fca2a7c9f50a
+    .agents/skills/proptest-praxis/references/domain-lenses.md: sha256:1f0d35bcab3fbb0647d05927d5c9acd0254e93ad777e0069c7acfaeb6715e2e4
+    .agents/skills/proptest-praxis/references/go.md: sha256:d4b869bb217936ed0648aa6d12e23eaf373eb26879469660a1fe9cc9d28e7beb
+    .agents/skills/proptest-praxis/references/methods.md: sha256:08cf1900325d66e48e4ae96da324e152cd41fb5eaeb62e44fdd1c9c1c2596c6d
+    .agents/skills/proptest-praxis/references/python.md: sha256:f445e10ea074c16dd874a8f9b1935d0ac431c0b085ae65f85a25765db4a74a19
+    .agents/skills/proptest-praxis/references/rust-driver.md: sha256:a290b3a88123dd345bd10fe0b33d66d508649c606d999c2e1c18f13198699559
+    .agents/skills/proptest-praxis/references/rust.md: sha256:c3dbd609e077e79d59ad110e2c8ac8c7f3627f22c0baaa6df099b8e0ebea7b2a
+  content_hash: sha256:0e4c229617f524cf835eda047ef5c057726fa134f4a7e81d0e01fdf29f6288cd
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- repo_url: inanna-malick/agent-skills
+  name: root-and-branch
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/root-and-branch
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/root-and-branch
+  - .agents/skills/root-and-branch/LICENSE
+  - .agents/skills/root-and-branch/SKILL.md
+  - .agents/skills/root-and-branch/agents/openai.yaml
+  - .agents/skills/root-and-branch/references/methods.md
+  deployed_file_hashes:
+    .agents/skills/root-and-branch/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/root-and-branch/SKILL.md: sha256:16e4ae5a97448d3947fd06815a82502cf7e6c5e68039cda93e5ecc2e84bc5bc0
+    .agents/skills/root-and-branch/agents/openai.yaml: sha256:f7b4eca14b35e554fccd2631d2ec02e76f9b0324b4b7282d11143daf463d4038
+    .agents/skills/root-and-branch/references/methods.md: sha256:b9ad28841c25c836881639e02d8acabe6f2b587e393b7be8e81008353fba2708
+  content_hash: sha256:ddc63aa3484a4dc218dcba3ab90753eeb4a88a9e23ec15d32ad9b1fe9799f631
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- repo_url: inanna-malick/agent-skills
+  name: write-agent-prompts
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/write-agent-prompts
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/write-agent-prompts
+  - .agents/skills/write-agent-prompts/LICENSE
+  - .agents/skills/write-agent-prompts/SKILL.md
+  - .agents/skills/write-agent-prompts/agents/openai.yaml
+  - .agents/skills/write-agent-prompts/references/concepts.md
+  deployed_file_hashes:
+    .agents/skills/write-agent-prompts/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/write-agent-prompts/SKILL.md: sha256:01b777fc5bd7043e12249f3614aaf9f9f40cc66c23cc26da1df1190049a7ae06
+    .agents/skills/write-agent-prompts/agents/openai.yaml: sha256:6cae8e2bdf05ede74630bcff613cfd1450994fe70e4f8c326383fbc2836996be
+    .agents/skills/write-agent-prompts/references/concepts.md: sha256:8d78fb052f4effc8b82eddd8bb9d40a773dd9b101b49e2100e87c28588e546d8
+  content_hash: sha256:1f1f7c2259d3af736b39332b18352dd8682ac7143afb7ab54f79725ce00a17a1
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- repo_url: inanna-malick/agent-skills
+  name: write-plans
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/write-plans
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/write-plans
+  - .agents/skills/write-plans/LICENSE
+  - .agents/skills/write-plans/SKILL.md
+  - .agents/skills/write-plans/agents/openai.yaml
+  - .agents/skills/write-plans/references/methods.md
+  deployed_file_hashes:
+    .agents/skills/write-plans/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/write-plans/SKILL.md: sha256:33985b6c3de3c8787dc6a38620bdb5b970be95a8aeb49640ff79373608ff8e12
+    .agents/skills/write-plans/agents/openai.yaml: sha256:3e964308afa89fcb342ccb7b2e7f0131fd5a2bde82418a602ae65d3b8d98f650
+    .agents/skills/write-plans/references/methods.md: sha256:2b027df118e8a09c3d2befb31c89488d2e758aeebc0be31ef14a72526a835656
+  content_hash: sha256:4f4e3945a14e064e89c7d9f19ac3c024f13a5d6589ab82b476798ea93407de9b
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- repo_url: inanna-malick/agent-skills
+  name: write-reports
+  host: github.com
+  resolved_commit: e148f75e91f240f6715d96e8994288c736eb4e8f
+  resolved_ref: e148f75e91f240f6715d96e8994288c736eb4e8f
+  version: unknown
+  virtual_path: skills/write-reports
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/write-reports
+  - .agents/skills/write-reports/LICENSE
+  - .agents/skills/write-reports/SKILL.md
+  - .agents/skills/write-reports/agents/openai.yaml
+  - .agents/skills/write-reports/references/methods.md
+  deployed_file_hashes:
+    .agents/skills/write-reports/LICENSE: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+    .agents/skills/write-reports/SKILL.md: sha256:534b86e5d9219654da986a0d142a87dcac79d53d7ff932c6d4bb55885cc04d34
+    .agents/skills/write-reports/agents/openai.yaml: sha256:ba82c298eaad38ef4ba91e2abb9b52d4a6e7487605c82471055b66165dd900c6
+    .agents/skills/write-reports/references/methods.md: sha256:c1155491af0ed0d184d2d4ed3a55c1b8a457c10476f4443431ae3aefa2b30a27
+  content_hash: sha256:146d81601329f692a61a2788aca0d4bbca47b1a5b0caee8a79c10c68cd74700a
   carried_licenses:
   - path: LICENSE
     source: LICENSE
     hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
 deployments:
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/mutation-challenger
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/mutation-challenger
+  active_owner: inanna-malick/agent-skills/skills/mutation-challenger
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/mutation-challenger/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/mutation-challenger
+  active_owner: inanna-malick/agent-skills/skills/mutation-challenger
+  content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/mutation-challenger/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/mutation-challenger
+  active_owner: inanna-malick/agent-skills/skills/mutation-challenger
+  content_hash: sha256:f7248c9196d0226c2fe211e0125ebe995fdaca11d168b69016a38fb35bf86b50
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/mutation-challenger/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/mutation-challenger
+  active_owner: inanna-malick/agent-skills/skills/mutation-challenger
+  content_hash: sha256:4ea3501f979c29939a0706c83fd25f210be80d96beb0e47bae8b72e1e9fc6234
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/mutation-challenger/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/mutation-challenger
+  active_owner: inanna-malick/agent-skills/skills/mutation-challenger
+  content_hash: sha256:5c167ab3b40a06251239b735c42c9b4b743d872ded3ec9a22277c79fe582638d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:ecdba33a3f0017634050f1c2dd331ac15d0e0c56a7039fc6c6364e71fe1bd72e
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:30e3d67d39748b8c41a135705dce192f4258de15ca1217d4ab1e2045064fe436
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/references/contract-recon.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:01c839a208df8b830b1730194c68be8c42ac85754d6b66b9e18bb6a93c1d9f5c
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:57edbaa88070c0ba04f085c382c58bace8402ac5829bff8b612f6b88157e0449
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/references/repo-archaeology.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:a1b39369f174ab9a47545021989f0a22029d6961790ad702ce2c9c0354a14915
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-campaign/references/security-surfaces.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-campaign
+  active_owner: inanna-malick/agent-skills/skills/proptest-campaign
+  content_hash: sha256:6a5c5dfe9b6a82af4f7321e613b890098ddcc2779a9f127b47a9f9d62f7a4b69
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/proptest-praxis
@@ -58,7 +338,7 @@ deployments:
   owners:
   - inanna-malick/agent-skills/skills/proptest-praxis
   active_owner: inanna-malick/agent-skills/skills/proptest-praxis
-  content_hash: sha256:ff68a6cc83f39418ad50d8d821cba243d67a4aa653ad1def8f4fc89f5124cceb
+  content_hash: sha256:0179d117f61d86e9c0e19cc4b7d3ba905fd5f0862c294fbca7f6f7fba7c44694
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/proptest-praxis/agents/openai.yaml
@@ -69,38 +349,236 @@ deployments:
   active_owner: inanna-malick/agent-skills/skills/proptest-praxis
   content_hash: sha256:452c8fbf8b44c46880ca7f85c54e99aa41d3b44909f3185c8ef4e67c89d57a86
 - kind: project-relative
-  target: claude
-  value: .claude/skills/proptest-praxis
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/domain-lenses.md
   runtime: null
   scope: project
   owners:
   - inanna-malick/agent-skills/skills/proptest-praxis
   active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:1f0d35bcab3fbb0647d05927d5c9acd0254e93ad777e0069c7acfaeb6715e2e4
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/go.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-praxis
+  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:d4b869bb217936ed0648aa6d12e23eaf373eb26879469660a1fe9cc9d28e7beb
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-praxis
+  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:08cf1900325d66e48e4ae96da324e152cd41fb5eaeb62e44fdd1c9c1c2596c6d
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/python.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-praxis
+  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:f445e10ea074c16dd874a8f9b1935d0ac431c0b085ae65f85a25765db4a74a19
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/rust-driver.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-praxis
+  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:a290b3a88123dd345bd10fe0b33d66d508649c606d999c2e1c18f13198699559
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/proptest-praxis/references/rust.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/proptest-praxis
+  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  content_hash: sha256:c3dbd609e077e79d59ad110e2c8ac8c7f3627f22c0baaa6df099b8e0ebea7b2a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/root-and-branch
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/root-and-branch
+  active_owner: inanna-malick/agent-skills/skills/root-and-branch
   content_hash: null
 - kind: project-relative
-  target: claude
-  value: .claude/skills/proptest-praxis/LICENSE
+  target: agent-skills
+  value: .agents/skills/root-and-branch/LICENSE
   runtime: null
   scope: project
   owners:
-  - inanna-malick/agent-skills/skills/proptest-praxis
-  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
+  - inanna-malick/agent-skills/skills/root-and-branch
+  active_owner: inanna-malick/agent-skills/skills/root-and-branch
   content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
 - kind: project-relative
-  target: claude
-  value: .claude/skills/proptest-praxis/SKILL.md
+  target: agent-skills
+  value: .agents/skills/root-and-branch/SKILL.md
   runtime: null
   scope: project
   owners:
-  - inanna-malick/agent-skills/skills/proptest-praxis
-  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
-  content_hash: sha256:ff68a6cc83f39418ad50d8d821cba243d67a4aa653ad1def8f4fc89f5124cceb
+  - inanna-malick/agent-skills/skills/root-and-branch
+  active_owner: inanna-malick/agent-skills/skills/root-and-branch
+  content_hash: sha256:16e4ae5a97448d3947fd06815a82502cf7e6c5e68039cda93e5ecc2e84bc5bc0
 - kind: project-relative
-  target: claude
-  value: .claude/skills/proptest-praxis/agents/openai.yaml
+  target: agent-skills
+  value: .agents/skills/root-and-branch/agents/openai.yaml
   runtime: null
   scope: project
   owners:
-  - inanna-malick/agent-skills/skills/proptest-praxis
-  active_owner: inanna-malick/agent-skills/skills/proptest-praxis
-  content_hash: sha256:452c8fbf8b44c46880ca7f85c54e99aa41d3b44909f3185c8ef4e67c89d57a86
+  - inanna-malick/agent-skills/skills/root-and-branch
+  active_owner: inanna-malick/agent-skills/skills/root-and-branch
+  content_hash: sha256:f7b4eca14b35e554fccd2631d2ec02e76f9b0324b4b7282d11143daf463d4038
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/root-and-branch/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/root-and-branch
+  active_owner: inanna-malick/agent-skills/skills/root-and-branch
+  content_hash: sha256:b9ad28841c25c836881639e02d8acabe6f2b587e393b7be8e81008353fba2708
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-agent-prompts
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-agent-prompts
+  active_owner: inanna-malick/agent-skills/skills/write-agent-prompts
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-agent-prompts/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-agent-prompts
+  active_owner: inanna-malick/agent-skills/skills/write-agent-prompts
+  content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-agent-prompts/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-agent-prompts
+  active_owner: inanna-malick/agent-skills/skills/write-agent-prompts
+  content_hash: sha256:01b777fc5bd7043e12249f3614aaf9f9f40cc66c23cc26da1df1190049a7ae06
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-agent-prompts/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-agent-prompts
+  active_owner: inanna-malick/agent-skills/skills/write-agent-prompts
+  content_hash: sha256:6cae8e2bdf05ede74630bcff613cfd1450994fe70e4f8c326383fbc2836996be
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-agent-prompts/references/concepts.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-agent-prompts
+  active_owner: inanna-malick/agent-skills/skills/write-agent-prompts
+  content_hash: sha256:8d78fb052f4effc8b82eddd8bb9d40a773dd9b101b49e2100e87c28588e546d8
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-plans
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-plans
+  active_owner: inanna-malick/agent-skills/skills/write-plans
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-plans/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-plans
+  active_owner: inanna-malick/agent-skills/skills/write-plans
+  content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-plans/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-plans
+  active_owner: inanna-malick/agent-skills/skills/write-plans
+  content_hash: sha256:33985b6c3de3c8787dc6a38620bdb5b970be95a8aeb49640ff79373608ff8e12
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-plans/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-plans
+  active_owner: inanna-malick/agent-skills/skills/write-plans
+  content_hash: sha256:3e964308afa89fcb342ccb7b2e7f0131fd5a2bde82418a602ae65d3b8d98f650
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-plans/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-plans
+  active_owner: inanna-malick/agent-skills/skills/write-plans
+  content_hash: sha256:2b027df118e8a09c3d2befb31c89488d2e758aeebc0be31ef14a72526a835656
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-reports
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-reports
+  active_owner: inanna-malick/agent-skills/skills/write-reports
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-reports/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-reports
+  active_owner: inanna-malick/agent-skills/skills/write-reports
+  content_hash: sha256:47dd520c38b3660a3b661385ff4397b9c32dfbf53af313b3b5f85de8667e6fbc
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-reports/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-reports
+  active_owner: inanna-malick/agent-skills/skills/write-reports
+  content_hash: sha256:534b86e5d9219654da986a0d142a87dcac79d53d7ff932c6d4bb55885cc04d34
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-reports/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-reports
+  active_owner: inanna-malick/agent-skills/skills/write-reports
+  content_hash: sha256:ba82c298eaad38ef4ba91e2abb9b52d4a6e7487605c82471055b66165dd900c6
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/write-reports/references/methods.md
+  runtime: null
+  scope: project
+  owners:
+  - inanna-malick/agent-skills/skills/write-reports
+  active_owner: inanna-malick/agent-skills/skills/write-reports
+  content_hash: sha256:c1155491af0ed0d184d2d4ed3a55c1b8a457c10476f4443431ae3aefa2b30a27
