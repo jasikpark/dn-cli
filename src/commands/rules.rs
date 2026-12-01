@@ -112,7 +112,7 @@ pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
 
 /// `N` or `N-M` as the API's `{from, to}`, both in 1..=65535 with
 /// `from <= to`.
-fn parse_ports(ports: &str) -> anyhow::Result<Value> {
+pub(crate) fn parse_ports(ports: &str) -> anyhow::Result<Value> {
     let (from, to) = match ports.split_once('-') {
         Some((from, to)) => (from.trim(), to.trim()),
         None => (ports, ports),
@@ -143,6 +143,7 @@ pub fn rules_match(a: &Value, b: &Value) -> bool {
     let protocol = |r: &Value| r["protocol"].as_str().map(str::to_ascii_uppercase);
     let ports = rule_ports;
     let role = |r: &Value| r["allowedRoleID"].as_str().map(str::to_string);
+    let local_cidr = |r: &Value| r["localCIDR"].as_str().map(str::to_string);
     let tags = |r: &Value| -> BTreeSet<String> {
         r["allowedTags"]
             .as_array()
@@ -152,7 +153,11 @@ pub fn rules_match(a: &Value, b: &Value) -> bool {
             .map(str::to_string)
             .collect()
     };
-    protocol(a) == protocol(b) && ports(a) == ports(b) && role(a) == role(b) && tags(a) == tags(b)
+    protocol(a) == protocol(b)
+        && ports(a) == ports(b)
+        && role(a) == role(b)
+        && tags(a) == tags(b)
+        && local_cidr(a) == local_cidr(b)
 }
 
 /// The rule edits `role edit` and `tag edit` take, already parsed.

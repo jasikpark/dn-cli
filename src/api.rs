@@ -270,6 +270,28 @@ impl Client {
         self.get(&format!("/v1/routes/{id}"))
     }
 
+    /// Create a route (`routes:create`): the `POST /v1/routes` object.
+    pub fn create_route(&self, body: &Value) -> Result<Value> {
+        self.post_json("/v1/routes", body)
+    }
+
+    /// Replace a route's name, description, router host, routable ranges and
+    /// firewall rules (`routes:update`). `PUT /v1/routes/{id}` resets any
+    /// field left out, so callers read the route first and send it back.
+    pub fn update_route(&self, id: &str, body: &Value) -> Result<Value> {
+        read_json(self.send(&format!("/v1/routes/{id}"), |url, auth| {
+            self.agent
+                .put(url)
+                .header("Authorization", auth)
+                .send_json(body)
+        })?)
+    }
+
+    /// Delete a route (`routes:delete`).
+    pub fn delete_route(&self, id: &str) -> Result<()> {
+        self.delete(&format!("/v1/routes/{id}"))
+    }
+
     /// One page of join keys (`join-keys:list`). Tokens are never listed.
     pub fn list_join_keys(&self, page: &PageArgs) -> Result<Value> {
         self.list_page("/v1/join-keys", &[], page)

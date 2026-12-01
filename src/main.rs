@@ -41,7 +41,11 @@ use crate::commands::{
         validate_join_key_create_preflight, validate_join_key_edit_preflight,
     },
     networks::{networks_delete, networks_get, networks_list},
-    routes::{routes_get, routes_list},
+    routes::{
+        routes_create, routes_delete, routes_edit, routes_get, routes_list,
+        validate_route_create_preflight, validate_route_delete_preflight,
+        validate_route_edit_preflight,
+    },
 };
 use crate::config::{Config, normalize_op_ref, validate_op_ref, validate_profile_name};
 use crate::error::{InvalidArgument, json_requested, report_error, report_usage_error};
@@ -117,6 +121,18 @@ fn preflight(cli: &Cli) -> anyhow::Result<()> {
         Command::Route {
             command: RouteCommand::Get(args),
         } => validate_id("route", args.route_id.trim())?,
+        Command::Route {
+            command: RouteCommand::Create(args),
+        } => validate_route_create_preflight(args)?,
+        Command::Route {
+            command: RouteCommand::Edit(args),
+        } => validate_route_edit_preflight(args)?,
+        Command::Route {
+            command: RouteCommand::Delete(args),
+        } => {
+            validate_route_delete_preflight(args)?;
+            preflight_delete(args.yes, output)?;
+        }
         Command::Network {
             command: NetworkCommand::Delete(args),
         } => {
@@ -219,6 +235,9 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
         Command::Route { command } => match command {
             RouteCommand::List(page) => routes_list(&api_client(cli)?, page, output)?,
             RouteCommand::Get(args) => routes_get(&api_client(cli)?, args, output)?,
+            RouteCommand::Create(args) => routes_create(&api_client(cli)?, args, output)?,
+            RouteCommand::Edit(args) => routes_edit(&api_client(cli)?, args, output)?,
+            RouteCommand::Delete(args) => routes_delete(&api_client(cli)?, args, output)?,
         },
         Command::Role { command } => match command {
             RoleCommand::List(page) => roles_list(&api_client(cli)?, page, output)?,

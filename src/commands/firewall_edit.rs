@@ -72,7 +72,7 @@ pub fn validate_tag_edit_preflight(args: &TagEditArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn check_description(description: Option<&str>) -> anyhow::Result<()> {
+pub(crate) fn check_description(description: Option<&str>) -> anyhow::Result<()> {
     if let Some(d) = description
         && d.chars().count() > MAX_DESCRIPTION_CHARS
     {

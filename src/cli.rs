@@ -3,6 +3,7 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 
 use crate::api::MAX_PAGE_SIZE;
+use crate::commands::routes::ROUTE_RULE_SPEC_HELP;
 use crate::commands::rules::RULE_SPEC_HELP;
 use crate::output::OutputMode;
 
@@ -293,12 +294,108 @@ pub enum RouteCommand {
     /// Show one route: its router host, routable ranges, and the inbound
     /// rules the router accepts for them
     Get(RouteGetArgs),
+    /// Create a route: a router host plus the IPv4 ranges it forwards for
+    Create(RouteCreateArgs),
+    /// Edit a route's name, description, router host, routable ranges, or
+    /// inbound firewall rules. The API replaces the whole route, so the
+    /// current route is read first and sent back with the changes applied.
+    Edit(RouteEditArgs),
+    /// Delete a route. Hosts that subscribe to it keep their addresses but
+    /// can no longer reach the ranges; ask before running it. Asks for
+    /// confirmation unless --yes is passed.
+    Delete(RouteDeleteArgs),
 }
 
 #[derive(Args)]
 pub struct RouteGetArgs {
     /// Route id (route-…). Find ids with `dn route list`.
     pub route_id: String,
+}
+
+/// Arguments for `dn route create`: the `POST /v1/routes` object.
+#[derive(Args)]
+pub struct RouteCreateArgs {
+    /// Route name (1–50 characters), unique in the organization
+    pub name: String,
+    /// Description (up to 255 characters)
+    #[arg(long, value_name = "TEXT")]
+    pub description: Option<String>,
+    /// Router host (host-…) that forwards the ranges
+    #[arg(long, value_name = "HOST_ID", value_parser = non_blank)]
+    pub router: String,
+    /// An IPv4 CIDR the router installs on subscribing hosts. Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank)]
+    pub cidr: Vec<String>,
+    /// An IPv4 CIDR that is only reachable, not installed on subscribing
+    /// hosts (`install: false`). Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank)]
+    pub not_installed: Vec<String>,
+    /// An inbound firewall rule. Repeatable. With none, the router accepts
+    /// no inbound traffic for these ranges.
+    #[arg(long = "rule", value_name = "RULE", long_help = ROUTE_RULE_SPEC_HELP)]
+    pub rules: Vec<String>,
+}
+
+/// Arguments for `dn route edit`: the `PUT /v1/routes/{id}` object. The
+/// update replaces the whole route, so the current route is read first and
+/// written back with these changes applied.
+#[derive(Args)]
+pub struct RouteEditArgs {
+    /// Route id (route-…). Find ids with `dn route list`.
+    pub route_id: String,
+    /// Rename the route (1–50 characters)
+    #[arg(long, value_name = "NAME", value_parser = non_blank)]
+    pub name: Option<String>,
+    /// Replace the description (`--description ""` clears it)
+    #[arg(long, value_name = "TEXT")]
+    pub description: Option<String>,
+    /// Replace the router host (host-…)
+    #[arg(long, value_name = "HOST_ID", value_parser = non_blank)]
+    pub router: Option<String>,
+    /// Add an IPv4 CIDR the router installs on subscribing hosts.
+    /// Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
+    pub add_cidr: Vec<String>,
+    /// Add an IPv4 CIDR that is only reachable, not installed on subscribing
+    /// hosts (`install: false`). Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
+    pub add_not_installed: Vec<String>,
+    /// Remove these IPv4 CIDRs, wherever they appear (installed or not).
+    /// Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
+    pub remove_cidr: Vec<String>,
+    /// Remove every routable CIDR, before any --add-cidr is applied
+    #[arg(long)]
+    pub clear_cidrs: bool,
+    #[command(flatten)]
+    pub rules: RouteRuleEditArgs,
+}
+
+/// Route firewall rule edits: adds and removals take the route rule spec
+/// (with `local=`), and `--clear-rules --add-rule …` replaces the whole list.
+#[derive(Args, Clone, Debug, Default)]
+pub struct RouteRuleEditArgs {
+    /// Add an inbound firewall rule, or update the description of one that
+    /// already allows the same traffic and range. Repeatable.
+    #[arg(long, value_name = "RULE", long_help = ROUTE_RULE_SPEC_HELP)]
+    pub add_rule: Vec<String>,
+    /// Remove every rule allowing the same traffic into the same local CIDR
+    /// (its description doesn't matter). Repeatable.
+    #[arg(long, value_name = "RULE", conflicts_with = "clear_rules")]
+    pub remove_rule: Vec<String>,
+    /// Remove every rule, before any --add-rule is applied
+    #[arg(long)]
+    pub clear_rules: bool,
+}
+
+#[derive(Args)]
+pub struct RouteDeleteArgs {
+    /// Route id (route-…). Find ids with `dn route list`.
+    pub route_id: String,
+    /// Skip the confirmation prompt (required when stdin is not a terminal or
+    /// with --json)
+    #[arg(short = 'y', long)]
+    pub yes: bool,
 }
 
 #[derive(Subcommand)]
