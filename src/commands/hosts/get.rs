@@ -39,6 +39,16 @@ pub(crate) fn role_name(client: &Client, id: &str) -> Option<String> {
     }
 }
 
+/// `ephemeral` for a host: `yes` for a host set to be deleted automatically,
+/// empty otherwise. Absent means not ephemeral — the API defaults it to false.
+fn ephemeral_text(data: &Value) -> String {
+    if data["ephemeral"] == true {
+        "yes".to_string()
+    } else {
+        String::new()
+    }
+}
+
 /// The human view of a v2 host: its name, then one aligned `label: value`
 /// line per field that has a value.
 fn render_host(data: &Value, role_name: Option<&str>) -> String {
@@ -103,6 +113,7 @@ fn render_host(data: &Value, role_name: Option<&str>) -> String {
             "Blocked",
             if flag("isBlocked") { "yes" } else { "" }.to_string(),
         ),
+        ("Ephemeral", ephemeral_text(data)),
         (
             "OIDC user",
             str_field(data, "endpointOIDCUserID").to_string(),
@@ -194,6 +205,15 @@ mod tests {
         let out = render_host(&json!({"id": "host-\u{1b}]0;x\u{7}", "name": ""}), None);
         assert!(out.starts_with("host- ]0;x \n"), "{out:?}");
         assert!(!out.contains('\u{1b}'), "{out:?}");
+    }
+
+    #[test]
+    fn render_host_shows_ephemeral_only_when_set() {
+        let data = json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "ci-runner-1", "ephemeral": true});
+        assert!(render_host(&data, None).contains("Ephemeral:  yes\n"));
+        let data =
+            json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "web", "ephemeral": false});
+        assert!(!render_host(&data, None).contains("Ephemeral:"));
     }
 
     #[test]
