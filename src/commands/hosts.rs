@@ -207,13 +207,13 @@ pub fn validate_search_preflight(args: &HostSearchArgs) -> anyhow::Result<()> {
     validate_filters(&args.filters)
 }
 
-const HOST_HEADERS: [&str; 3] = ["ID", "NAME", "IP ADDRESSES"];
+const HOST_HEADERS: [&str; 4] = ["ID", "NAME", "IP ADDRESSES", "EPHEMERAL"];
 
 fn host_rows(rows: &[Value]) -> Vec<Vec<String>> {
     rows.iter()
         .map(|row| {
             let (id, name, ip) = host_fields(row);
-            vec![id.to_string(), name.to_string(), ip]
+            vec![id.to_string(), name.to_string(), ip, ephemeral_text(row)]
         })
         .collect()
 }
@@ -270,7 +270,17 @@ pub(crate) fn checked_enroll_code(code: &str) -> anyhow::Result<&str> {
     Ok(code)
 }
 
-/// The three columns the human host table renders. `id` and `name` fall back
+/// `ephemeral` for a host: `yes` for a host set to be deleted automatically,
+/// empty otherwise. Absent means not ephemeral — the API defaults it to false.
+fn ephemeral_text(row: &Value) -> String {
+    if row["ephemeral"] == true {
+        "yes".to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The columns the human host table renders. `id` and `name` fall back
 /// to an empty string when absent or non-string; the IP column joins the v2
 /// `ipAddresses` array (dual-stack: IPv4 and/or IPv6) with ", ".
 fn host_fields(row: &Value) -> (&str, &str, String) {
@@ -324,6 +334,13 @@ mod tests {
                 "10.0.0.2, fd00::2".to_string()
             )
         );
+    }
+
+    #[test]
+    fn ephemeral_text_is_yes_only_when_set() {
+        assert_eq!(ephemeral_text(&json!({"ephemeral": true})), "yes");
+        assert_eq!(ephemeral_text(&json!({"ephemeral": false})), "");
+        assert_eq!(ephemeral_text(&json!({})), "");
     }
 
     #[test]
@@ -655,10 +672,17 @@ mod tests {
                 "ipAddresses": ["10.128.2.7"],
                 "metadata": { "lastSeenAt": null, "os": null },
             },
+            {
+                "id": "host-EPHEMERALTEST12345",
+                "name": "ci-runner-1",
+                "ipAddresses": ["10.128.3.9"],
+                "ephemeral": true,
+                "metadata": { "lastSeenAt": null },
+            },
         ]});
         let rows = host_rows(res["data"].as_array().unwrap());
         insta::with_settings!({
-            description => "Human host table: a dual-stack row, a long OIDC host name, a single-IP row, and an emoji name.",
+            description => "Human host table: a dual-stack row, a long OIDC host name, a single-IP row, an emoji name, and an ephemeral host.",
             omit_expression => true,
         }, {
             insta::assert_snapshot!(crate::output::render_table(&HOST_HEADERS, &rows));
