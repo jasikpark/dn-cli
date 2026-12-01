@@ -12,3 +12,7 @@ test-dn.sh
 
 # APM dependencies
 apm_modules/
+
+# Local tool/session data (not part of the repo)
+.shadow-ikv/
+.maki/
