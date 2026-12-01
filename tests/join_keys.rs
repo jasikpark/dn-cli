@@ -509,10 +509,7 @@ fn api_errors_surface_with_exit_1() {
 #[test]
 fn create_sends_ephemeral_only_when_flagged() {
     let network = mock_id("network", "office");
-    for (extra, want) in [
-        (vec!["--ephemeral"], Some(json!(true))),
-        (vec![], None),
-    ] {
+    for (extra, want) in [(vec!["--ephemeral"], Some(json!(true))), (vec![], None)] {
         let (url, seen) = serve(vec![(
             "/v1/join-keys".into(),
             "200 OK",
