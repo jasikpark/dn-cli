@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -7,6 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ureq::Body;
 use ureq::http::Response;
+use ureq::tls::{TlsConfig, TlsProvider};
 
 use crate::cli::PageArgs;
 use crate::config::Config;
@@ -129,12 +131,21 @@ const USER_AGENT: &str = concat!(
 
 impl Client {
     pub fn new(config: Config) -> Self {
+        // ureq is built with `rustls-no-provider`, so hand it aws-lc-rs directly
+        // to negotiate X25519MLKEM768 first (falling back to classical KX).
+        let tls_config = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .build();
         // Disable ureq's default "non-2xx is an Error::StatusCode" behavior so
         // error responses arrive as Ok(_) and we can read the DN error body
         // (Error::StatusCode carries only the numeric code, never the body).
         let mut builder = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(REQUEST_TIMEOUT))
+            .tls_config(tls_config)
             .user_agent(USER_AGENT);
         // `check_api_url` allows plain http:// only to this machine, and a
         // proxy named in the environment would carry the key off it in clear.
@@ -735,6 +746,31 @@ fn encode_path_segment(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_prefers_post_quantum_key_exchange() {
+        let client = Client::new(Config {
+            api_url: "https://api.defined.net".to_string(),
+            api_key: "test-key".to_string(),
+            profile: None,
+        });
+        let tls = client.agent.config().tls_config();
+        assert_eq!(tls.provider(), TlsProvider::Rustls);
+        let provider = tls
+            .unversioned_rustls_crypto_provider()
+            .as_ref()
+            .expect("aws-lc-rs CryptoProvider must be explicitly configured");
+        let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(
+            groups.first().copied(),
+            Some(rustls::NamedGroup::X25519MLKEM768),
+            "expected X25519MLKEM768 first, got {groups:?}"
+        );
+        assert!(
+            groups.contains(&rustls::NamedGroup::X25519),
+            "expected X25519 classical fallback in {groups:?}"
+        );
+    }
 
     #[test]
     fn deadline_after_a_huge_limit_does_not_overflow() {
