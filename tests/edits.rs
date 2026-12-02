@@ -423,9 +423,261 @@ fn a_bad_rule_spec_fails_before_any_request() {
         vec!["tag", "edit", "env:prod", "--remove-rule", "icmp/8"],
         vec!["tag", "edit", "env:prod", "--before", "nocolon"],
         vec!["role", "edit", "role-MCXBVCRC56AF3ZNM57X7BO5JKE"],
+        vec![
+            "route",
+            "create",
+            "Office",
+            "--router",
+            "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+        ],
+        vec![
+            "route",
+            "create",
+            "Office",
+            "--router",
+            "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+            "--cidr",
+            "10.0.0.0/8",
+            "--rule",
+            "tcp/22",
+        ],
+        vec!["route", "edit", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA"],
+        vec![
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--clear-cidrs",
+        ],
+        vec![
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--add-cidr",
+            "10.0.0.0/8",
+            "--add-not-installed",
+            "10.0.0.0/8",
+        ],
     ] {
         let out = dn(&url, &args);
         assert!(!out.status.success(), "{args:?}: {out:?}");
     }
     assert!(requests(&seen).is_empty());
+}
+
+const ROUTE: &str = r#"{"data":{"id":"route-YD7TPBTG7LCK3B7WUHZV3MP4VA","name":"Office LAN",
+  "description":"to the printers","routerHostID":"host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+  "routableCIDRs":{"192.168.14.0/26":{"install":true},"10.9.0.0/16":{"install":false}},
+  "firewallRules":[
+    {"localCIDR":"192.168.14.56/32","protocol":"TCP","portRange":{"from":22,"to":22},
+     "allowedRoleID":"role-4422IV4X6SJS6PO5PWQUEOLXAE","allowedTags":null,"description":"ssh"},
+    {"localCIDR":"192.168.14.0/26","protocol":"ICMP","portRange":null,
+     "allowedRoleID":null,"allowedTags":["site:hou"],"description":"ping"}]},"metadata":{}}"#;
+
+const ROUTE_NO_ROUTER: &str = r#"{"data":{"id":"route-SUFN7H7Z4OLWAQ5KUU522Q3BPA","name":"Lab",
+  "description":"","routerHostID":null,
+  "routableCIDRs":{"10.0.0.0/8":{"install":true}},
+  "firewallRules":[]},"metadata":{}}"#;
+
+const ROUTE_BAD_LOCAL_CIDR: &str = r#"{"data":{"id":"route-YD7TPBTG7LCK3B7WUHZV3MP4VA","name":"Office LAN",
+  "description":"","routerHostID":"host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+  "routableCIDRs":{"192.168.14.0/26":{"install":true}},
+  "firewallRules":[
+    {"protocol":"TCP","portRange":{"from":22,"to":22},"allowedRoleID":null,
+     "allowedTags":null,"description":"missing localCIDR"}]},"metadata":{}}"#;
+
+const ROUTE_BAD_CIDR_VALUE: &str = r#"{"data":{"id":"route-YD7TPBTG7LCK3B7WUHZV3MP4VA","name":"Office LAN",
+  "description":"","routerHostID":"host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+  "routableCIDRs":{"192.168.14.0/26":false},
+  "firewallRules":[]},"metadata":{}}"#;
+
+#[test]
+fn route_create_posts_router_cidrs_and_parsed_rules() {
+    let (url, seen) = serve(ROUTE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "route",
+            "create",
+            "Office LAN",
+            "--description",
+            "to the printers",
+            "--router",
+            "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+            "--cidr",
+            "192.168.14.0/26",
+            "--not-installed",
+            "10.9.0.0/16",
+            "--rule",
+            "tcp/22,local=192.168.14.56/32,from=role-4422IV4X6SJS6PO5PWQUEOLXAE,desc=ssh",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let want = json!({
+        "name": "Office LAN",
+        "description": "to the printers",
+        "routerHostID": "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+        "routableCIDRs": {
+            "192.168.14.0/26": {"install": true},
+            "10.9.0.0/16": {"install": false},
+        },
+        "firewallRules": [{
+            "protocol": "TCP",
+            "portRange": {"from": 22, "to": 22},
+            "localCIDR": "192.168.14.56/32",
+            "allowedRoleID": "role-4422IV4X6SJS6PO5PWQUEOLXAE",
+            "allowedTags": null,
+            "description": "ssh",
+        }],
+    });
+    assert_eq!(
+        requests(&seen),
+        [("POST".to_string(), "/v1/routes".to_string(), want)]
+    );
+}
+
+#[test]
+fn route_edit_reads_updates_install_flag_and_rules_then_puts() {
+    let (url, seen) = serve(ROUTE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--add-not-installed",
+            "192.168.14.0/26",
+            "--remove-cidr",
+            "10.9.0.0/16",
+            "--remove-rule",
+            "icmp,local=192.168.14.0/26,tag=site:hou",
+            "--add-rule",
+            "tcp/22,local=192.168.14.56/32,from=role-4422IV4X6SJS6PO5PWQUEOLXAE,desc=ssh updated",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        (seen[0].0.as_str(), seen[0].1.as_str()),
+        ("GET", "/v1/routes/route-YD7TPBTG7LCK3B7WUHZV3MP4VA")
+    );
+    assert_eq!(
+        (seen[1].0.as_str(), seen[1].1.as_str()),
+        ("PUT", "/v1/routes/route-YD7TPBTG7LCK3B7WUHZV3MP4VA")
+    );
+    assert_eq!(
+        seen[1].2,
+        json!({
+            "name": "Office LAN",
+            "description": "to the printers",
+            "routerHostID": "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+            "routableCIDRs": {
+                "192.168.14.0/26": {"install": false},
+            },
+            "firewallRules": [{
+                "localCIDR": "192.168.14.56/32",
+                "protocol": "TCP",
+                "portRange": {"from": 22, "to": 22},
+                "allowedRoleID": "role-4422IV4X6SJS6PO5PWQUEOLXAE",
+                "allowedTags": null,
+                "description": "ssh updated",
+            }],
+        })
+    );
+}
+
+#[test]
+fn route_edit_clear_cidrs_replaces_with_added_cidrs() {
+    let (url, seen) = serve(ROUTE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--clear-cidrs",
+            "--add-cidr",
+            "172.16.0.0/12",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].0, "PUT");
+    assert_eq!(
+        seen[1].2["routableCIDRs"],
+        json!({"172.16.0.0/12": {"install": true}})
+    );
+}
+
+#[test]
+fn route_edit_can_assign_router_when_stored_router_is_null() {
+    let (url, seen) = serve(ROUTE_NO_ROUTER);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "route",
+            "edit",
+            "route-SUFN7H7Z4OLWAQ5KUU522Q3BPA",
+            "--router",
+            "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].0, "PUT");
+    assert_eq!(seen[1].2["routerHostID"], "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI");
+}
+
+#[test]
+fn route_edit_that_changes_nothing_only_reads() {
+    let (url, seen) = serve(ROUTE);
+    let out = dn(
+        &url,
+        &[
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--clear-cidrs",
+            "--add-not-installed",
+            "10.9.0.0/16",
+            "--add-cidr",
+            "192.168.14.0/26",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(requests(&seen).len(), 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing changed"));
+}
+
+#[test]
+fn route_edit_refuses_to_write_over_unreadable_route_fields() {
+    for (fixture, want) in [
+        (ROUTE_BAD_LOCAL_CIDR, "localCIDR"),
+        (ROUTE_BAD_CIDR_VALUE, "routableCIDRs"),
+    ] {
+        let (url, seen) = serve(fixture);
+        let out = dn(
+            &url,
+            &[
+                "route",
+                "edit",
+                "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+                "--description",
+                "updated",
+            ],
+        );
+        assert!(!out.status.success(), "{want}: {out:?}");
+        assert_eq!(requests(&seen).len(), 1, "{want}: read only, no PUT");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(want),
+            "{want}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

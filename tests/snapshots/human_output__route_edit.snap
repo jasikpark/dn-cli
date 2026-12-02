@@ -1,0 +1,20 @@
+---
+source: tests/human_output.rs
+description: "Edited route, warning about a removed CIDR and rule it did not carry."
+---
+$ dn route edit route-YD7TPBTG7LCK3B7WUHZV3MP4VA --add-cidr 172.16.0.0/12 --remove-cidr 10.8.0.0/16 --remove-rule udp/53,local=0.0.0.0/0
+Updated route
+Office LAN (route-YD7TPBTG7LCK3B7WUHZV3MP4VA)
+Description:     to the printers
+ID:              route-YD7TPBTG7LCK3B7WUHZV3MP4VA
+Router host:     host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI
+Routable CIDRs:  192.168.14.0/26, 10.9.0.0/16 (not installed)
+Created:         2024-03-15T13:59:09Z
+
+LOCAL CIDR        ALLOWED HOSTS                PROTOCOL  PORTS  DESCRIPTION
+192.168.14.0/26   All hosts tagged "site:hou"  ICMP      any    ping
+192.168.14.56/32  "Admins" hosts               TCP       22     ssh to the printer
+--- stderr
+note: using <API_URL> (from DEFINED_API_URL)
+warning: the route does not carry CIDR "10.8.0.0/16"
+warning: no rule matched --remove-rule "udp/53,local=0.0.0.0/0"

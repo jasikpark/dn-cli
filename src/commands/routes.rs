@@ -1,17 +1,19 @@
-//! `route list` and `route get`: the routes hosts can subscribe to through
-//! their tags, each a router host plus the IPv4 ranges it forwards for.
+//! Route commands: `route list`, `route get`, `route create`, `route edit`,
+//! and `route delete`. Each route is a router host plus the IPv4 ranges it
+//! forwards for.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::net::Ipv4Addr;
 
 use anyhow::{anyhow, bail};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::firewall::{
     checked_firewall_rules, compare_firewall_rules, firewall_rule_row, is_allow_everything_rule,
     print_rule_holder, rule_role_names,
 };
-use super::hosts::parse_tag;
-use super::rules::{RuleEdits, apply_rule_edits, parse_ports};
+use super::firewall_edit::{check_description, warn_unmatched};
+use super::rules::{RuleEdits, apply_rule_edits, parse_route_rule_spec};
 use crate::api::Client;
 use crate::cli::{PageArgs, RouteCreateArgs, RouteDeleteArgs, RouteEditArgs, RouteGetArgs};
 use crate::commands::delete::{DeleteTarget, Described, confirm_and_delete};
@@ -21,146 +23,31 @@ use crate::output::{
     sanitize_for_display, str_field,
 };
 
-const MAX_ROUTABLE_CIDRS: usize = 20;
+const MAX_ROUTE_NAME_CHARS: usize = 50;
 
-/// The grammar for `--rule` on `route create` / `route edit`: same as the
-/// role rule spec, plus `local=` — the IPv4 CIDR the rule applies to.
-pub const ROUTE_RULE_SPEC_HELP: &str = "\
-A route firewall rule: PROTO[/PORTS][,local=CIDR][,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
-
-PROTO is any, tcp, udp or icmp. PORTS is one port (22) or a range (8000-9000); \
-leave it off to allow every port (icmp takes none). local= is the IPv4 CIDR \
-the rule applies to; it is required (use 0.0.0.0/0 to apply to all). from= allows \
-only hosts with that role; tag= (repeatable) only hosts carrying every tag \
-given; leave both off to allow all hosts. desc= must come last and may \
-contain commas. A tag whose value contains a comma can't be written in a spec.
-
-Examples:
-  tcp/22,local=192.168.14.0/26
-  udp/53,local=0.0.0.0/0,from=role-B2RPGZ2TEPSZO5EGJJAX5LNN7M,desc=dns";
-
-/// Validate an IPv4 CIDR: four dotted octets and a 0–32 prefix.
-fn validate_ipv4_cidr(flag: &str, cidr: &str) -> anyhow::Result<()> {
+/// Validate an IPv4 CIDR: a canonical dotted-quad address and a 0–32 prefix.
+pub(crate) fn validate_ipv4_cidr(flag: &str, cidr: &str) -> anyhow::Result<()> {
     let cidr = cidr.trim();
+    let shown = sanitize_for_display(cidr);
     let (addr, prefix) = cidr
         .split_once('/')
-        .ok_or_else(|| anyhow!("{flag}: {cidr:?} is not an IPv4 CIDR"))?;
-    let octets: Vec<&str> = addr.split('.').collect();
-    if octets.len() != 4 {
-        anyhow::bail!("{flag}: {cidr:?} is not an IPv4 CIDR");
+        .ok_or_else(|| anyhow!("{flag}: {shown:?} is not an IPv4 CIDR"))?;
+    if addr.parse::<Ipv4Addr>().is_err() {
+        bail!("{flag}: {shown:?} is not a valid IPv4 address");
     }
-    for o in &octets {
-        let n: u32 = o
-            .parse()
-            .ok()
-            .filter(|n| *n <= 255)
-            .ok_or_else(|| anyhow!("{flag}: {cidr:?} has an octet out of range"))?;
-        let _ = n;
+    let valid_prefix = !prefix.is_empty()
+        && prefix.bytes().all(|b| b.is_ascii_digit())
+        && !(prefix.len() > 1 && prefix.starts_with('0'))
+        && prefix.parse::<u8>().is_ok_and(|p| p <= 32);
+    if !valid_prefix {
+        bail!("{flag}: {shown:?} has a prefix out of range");
     }
-    let p: u32 = prefix
-        .parse()
-        .ok()
-        .filter(|p| *p <= 32)
-        .ok_or_else(|| anyhow!("{flag}: {cidr:?} has a prefix out of range"))?;
-    let _ = p;
     Ok(())
-}
-
-/// Parse one route rule spec into the API's `FirewallRuleWithCIDR` object,
-/// with every field present. `local=` is required — a rule this code can't
-/// read would otherwise render as applying to every range.
-fn parse_route_rule_spec(spec: &str) -> anyhow::Result<Value> {
-    let spec = spec.trim();
-    if spec.is_empty() {
-        bail!("rule must not be empty");
-    }
-    let (head, mut rest) = match spec.split_once(',') {
-        Some((head, rest)) => (head.trim(), rest.trim_start()),
-        None => (spec, ""),
-    };
-    let (proto, ports) = match head.split_once('/') {
-        Some((proto, ports)) => (proto.trim(), Some(ports.trim())),
-        None => (head, None),
-    };
-    let protocol = match proto.to_ascii_uppercase().as_str() {
-        p @ ("ANY" | "TCP" | "UDP" | "ICMP") => p.to_string(),
-        _ => bail!("protocol {proto:?} is not any, tcp, udp or icmp"),
-    };
-    let port_range = match ports {
-        None => Value::Null,
-        Some("") => bail!("ports after / must not be empty"),
-        Some(ports) => parse_ports(ports)?,
-    };
-    if protocol == "ICMP" && !port_range.is_null() {
-        bail!("an icmp rule takes no ports");
-    }
-
-    let mut local_cidr: Option<String> = None;
-    let mut role = Value::Null;
-    let mut tags: Vec<String> = Vec::new();
-    let mut description = String::new();
-    let mut seen: Vec<String> = Vec::new();
-    while !rest.is_empty() {
-        let (key, after) = rest
-            .split_once('=')
-            .ok_or_else(|| anyhow!("expected local=, from=, tag= or desc=, got {rest:?}"))?;
-        let key = key.trim();
-        if key != "tag" && seen.iter().any(|s| s == key) {
-            bail!("{key}= given twice");
-        }
-        let (value, next) = if key == "desc" {
-            (after.trim(), "")
-        } else {
-            match after.split_once(',') {
-                Some((value, next)) => (value.trim(), next.trim_start()),
-                None => (after.trim(), ""),
-            }
-        };
-        if value.is_empty() {
-            bail!("{key}= must not be empty");
-        }
-        match key {
-            "local" => {
-                validate_ipv4_cidr("local=", value)?;
-                local_cidr = Some(value.to_string());
-            }
-            "from" => {
-                validate_id("role", value).map_err(|e| anyhow!("from=: {e}"))?;
-                role = json!(value);
-            }
-            "tag" => {
-                parse_tag(value).map_err(|e| anyhow!("tag=: {e}"))?;
-                if !tags.iter().any(|t| t == value) {
-                    tags.push(value.to_string());
-                }
-            }
-            "desc" => {
-                if value.chars().count() > 255 {
-                    bail!("desc= must be at most 255 characters");
-                }
-                description = value.to_string();
-            }
-            other => bail!("unknown rule field {other:?}; expected local=, from=, tag= or desc="),
-        }
-        seen.push(key.to_string());
-        rest = next;
-    }
-
-    let local_cidr = local_cidr.ok_or_else(|| anyhow!("local= must not be omitted"))?;
-
-    Ok(json!({
-        "protocol": protocol,
-        "portRange": port_range,
-        "localCIDR": local_cidr,
-        "allowedRoleID": role,
-        "allowedTags": if tags.is_empty() { Value::Null } else { json!(tags) },
-        "description": description,
-    }))
 }
 
 /// Validate the CIDR flags, rejecting duplicates and invalid CIDRs.
 fn check_cidr_flags(args: &[String], flag: &str) -> anyhow::Result<()> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for c in args {
         let c = c.trim();
         validate_ipv4_cidr(flag, c)?;
@@ -171,41 +58,72 @@ fn check_cidr_flags(args: &[String], flag: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The route's current `routableCIDRs`, checked field by field the way the
-/// rule table checks rules before rendering.
-fn current_routable_cidrs(data: &Value) -> anyhow::Result<Vec<(String, bool)>> {
+/// Validate an installed/not-installed pair of CIDR flags, rejecting duplicates
+/// within either flag or overlap between them.
+fn check_cidr_pair(
+    installed: &[String],
+    installed_flag: &str,
+    not_installed: &[String],
+    not_installed_flag: &str,
+) -> anyhow::Result<()> {
+    check_cidr_flags(installed, installed_flag)?;
+    check_cidr_flags(not_installed, not_installed_flag)?;
+    let installed_set: BTreeSet<&str> = installed.iter().map(|c| c.trim()).collect();
+    for c in not_installed {
+        let c = c.trim();
+        if installed_set.contains(c) {
+            bail!("CIDR {c:?} given in both {installed_flag} and {not_installed_flag}");
+        }
+    }
+    Ok(())
+}
+
+/// The route's `firewallRules`, checked for every field including `localCIDR`.
+/// A missing or malformed `localCIDR` would render or match as "every range",
+/// so both `route get` and `route edit` fail on it instead.
+fn checked_route_firewall_rules(data: &Value) -> anyhow::Result<&Vec<Value>> {
+    let rules = checked_firewall_rules(data)?;
+    for (i, rule) in rules.iter().enumerate() {
+        if rule
+            .get("localCIDR")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            bail!("unexpected response: firewall rule {i}: localCIDR missing or not a string");
+        }
+    }
+    Ok(rules)
+}
+
+/// The route's current `routableCIDRs`, validated so a read-modify-write edit
+/// never writes a guess over an unexpected shape.
+fn current_routable_cidrs(data: &Value) -> anyhow::Result<Map<String, Value>> {
     let map = match data.get("routableCIDRs") {
-        None | Some(Value::Null) => return Ok(Vec::new()),
+        None | Some(Value::Null) => return Ok(Map::new()),
         Some(Value::Object(m)) => m,
         Some(_) => bail!("unexpected response: routableCIDRs is not an object"),
     };
-    if map.len() > MAX_ROUTABLE_CIDRS {
-        bail!(
-            "unexpected response: routableCIDRs has {} entries (max {MAX_ROUTABLE_CIDRS})",
-            map.len()
-        );
+    let mut out = Map::with_capacity(map.len());
+    for (cidr, v) in map {
+        validate_ipv4_cidr("routableCIDRs", cidr)?;
+        let Some(obj) = v.as_object() else {
+            bail!("unexpected response: routableCIDRs {cidr:?} is not an object");
+        };
+        if let Some(install) = obj.get("install")
+            && !install.is_boolean()
+        {
+            bail!("unexpected response: routableCIDRs {cidr:?} install is not a bool");
+        }
+        out.insert(cidr.clone(), v.clone());
     }
-    map.iter()
-        .map(|(cidr, v)| {
-            validate_ipv4_cidr("routableCIDRs", cidr)?;
-            let install = match v.get("install") {
-                Some(Value::Bool(b)) => *b,
-                Some(_) => {
-                    bail!("unexpected response: routableCIDRs {cidr:?} install is not a bool")
-                }
-                None => true,
-            };
-            Ok((cidr.to_string(), install))
-        })
-        .collect()
+    Ok(out)
 }
 
-fn routable_cidrs_object(entries: &[(String, bool)]) -> Value {
-    let mut map = serde_json::Map::new();
-    for (cidr, install) in entries {
-        map.insert(cidr.clone(), json!({ "install": install }));
-    }
-    Value::Object(map)
+/// Order-independent equality for `routableCIDRs` maps: `serde_json::Map` with
+/// `preserve_order` compares entries by value regardless of key order, which is
+/// what the API's JSON object semantics require.
+fn maps_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    a.len() == b.len() && a.iter().all(|(k, v)| b.get(k) == Some(v))
 }
 
 fn route_rule_edits(args: &RouteEditArgs) -> anyhow::Result<RuleEdits> {
@@ -228,6 +146,7 @@ fn route_rule_edits(args: &RouteEditArgs) -> anyhow::Result<RuleEdits> {
 
 fn has_route_edits(args: &RouteEditArgs) -> bool {
     args.name.is_some()
+        || args.description.is_some()
         || args.router.is_some()
         || args.clear_cidrs
         || !args.add_cidr.is_empty()
@@ -242,19 +161,14 @@ fn has_route_edits(args: &RouteEditArgs) -> bool {
 /// before credentials are resolved.
 pub fn validate_route_create_preflight(args: &RouteCreateArgs) -> anyhow::Result<()> {
     let name = args.name.trim();
-    if name.is_empty() || name.chars().count() > 50 {
-        bail!("route name must be 1 to 50 characters");
+    if name.is_empty() || name.chars().count() > MAX_ROUTE_NAME_CHARS {
+        bail!("route name must be 1 to {MAX_ROUTE_NAME_CHARS} characters");
     }
-    crate::commands::firewall_edit::check_description(args.description.as_deref())?;
+    check_description(args.description.as_deref())?;
     validate_id("host", args.router.trim())?;
-    check_cidr_flags(&args.cidr, "--cidr")?;
-    check_cidr_flags(&args.not_installed, "--not-installed")?;
-    let mut all: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    for c in args.cidr.iter().chain(args.not_installed.iter()) {
-        let c = c.trim();
-        if !all.insert(c.to_string()) {
-            bail!("CIDR {c:?} given in both --cidr and --not-installed");
-        }
+    check_cidr_pair(&args.cidr, "--cidr", &args.not_installed, "--not-installed")?;
+    if args.cidr.is_empty() && args.not_installed.is_empty() {
+        bail!("at least one --cidr or --not-installed is required");
     }
     for spec in &args.rules {
         parse_route_rule_spec(spec).map_err(|e| anyhow!("--rule {spec:?}: {e}"))?;
@@ -265,7 +179,7 @@ pub fn validate_route_create_preflight(args: &RouteCreateArgs) -> anyhow::Result
 /// Preflight for `route edit`.
 pub fn validate_route_edit_preflight(args: &RouteEditArgs) -> anyhow::Result<()> {
     validate_id("route", args.route_id.trim())?;
-    if args.description.is_none() && !has_route_edits(args) {
+    if !has_route_edits(args) {
         bail!(
             "nothing to edit — pass --name, --description, --router, --add-cidr, --add-not-installed, \
              --remove-cidr, --clear-cidrs, --add-rule, --remove-rule, or --clear-rules"
@@ -273,25 +187,26 @@ pub fn validate_route_edit_preflight(args: &RouteEditArgs) -> anyhow::Result<()>
     }
     if let Some(name) = &args.name {
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > 50 {
-            bail!("route name must be 1 to 50 characters");
+        if name.is_empty() || name.chars().count() > MAX_ROUTE_NAME_CHARS {
+            bail!("route name must be 1 to {MAX_ROUTE_NAME_CHARS} characters");
         }
     }
-    crate::commands::firewall_edit::check_description(args.description.as_deref())?;
+    check_description(args.description.as_deref())?;
     if let Some(router) = &args.router {
         validate_id("host", router.trim())?;
     }
-    check_cidr_flags(&args.add_cidr, "--add-cidr")?;
-    check_cidr_flags(&args.add_not_installed, "--add-not-installed")?;
+    check_cidr_pair(
+        &args.add_cidr,
+        "--add-cidr",
+        &args.add_not_installed,
+        "--add-not-installed",
+    )?;
     check_cidr_flags(&args.remove_cidr, "--remove-cidr")?;
-    if args.clear_cidrs
-        && (!args.add_cidr.is_empty()
-            || !args.add_not_installed.is_empty()
-            || !args.remove_cidr.is_empty())
-    {
-        bail!(
-            "--clear-cidrs cannot be combined with --add-cidr, --add-not-installed or --remove-cidr"
-        );
+    if args.clear_cidrs && !args.remove_cidr.is_empty() {
+        bail!("--clear-cidrs cannot be combined with --remove-cidr");
+    }
+    if args.clear_cidrs && args.add_cidr.is_empty() && args.add_not_installed.is_empty() {
+        bail!("--clear-cidrs requires at least one --add-cidr or --add-not-installed");
     }
     route_rule_edits(args)?;
     Ok(())
@@ -308,22 +223,15 @@ pub fn routes_create(
     args: &RouteCreateArgs,
     output: OutputMode,
 ) -> anyhow::Result<()> {
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut cidrs = Map::new();
     for c in &args.cidr {
-        let c = c.trim();
-        if seen.insert(c.to_string()) {
-            entries.push((c.to_string(), true));
-        }
+        cidrs.insert(c.trim().to_string(), json!({ "install": true }));
     }
     for c in &args.not_installed {
-        let c = c.trim();
-        if seen.insert(c.to_string()) {
-            entries.push((c.to_string(), false));
-        }
+        cidrs.insert(c.trim().to_string(), json!({ "install": false }));
     }
-    if entries.is_empty() {
-        bail!("at least one --cidr is required");
+    if cidrs.is_empty() {
+        bail!("at least one --cidr or --not-installed is required");
     }
     let rules: Vec<Value> = args
         .rules
@@ -334,7 +242,7 @@ pub fn routes_create(
         "name": args.name.trim(),
         "description": args.description.as_deref().unwrap_or("").trim(),
         "routerHostID": args.router.trim(),
-        "routableCIDRs": routable_cidrs_object(&entries),
+        "routableCIDRs": Value::Object(cidrs),
         "firewallRules": rules,
     });
     let res = client.create_route(&body)?;
@@ -357,23 +265,27 @@ pub fn routes_edit(
     let data = data_object(&res, "route")?;
 
     let current_entries = current_routable_cidrs(data)?;
-    let stored_name = str_field(data, "name").to_string();
+    let stored_name = data
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("unexpected response: name missing or not a string"))?
+        .to_string();
     let stored_description = data
         .get("description")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("unexpected response: description missing or not a string"))?
         .to_string();
-    let stored_router = data
-        .get("routerHostID")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("unexpected response: routerHostID missing or not a string"))?
-        .to_string();
-    let current_rules = checked_firewall_rules(data)?;
+    let stored_router = match data.get("routerHostID") {
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::Null) => None,
+        _ => bail!("unexpected response: routerHostID missing or not a string or null"),
+    };
+    let current_rules = checked_route_firewall_rules(data)?;
 
     let name = args
         .name
         .as_deref()
-        .map_or(stored_name.clone(), |n| n.trim().to_string());
+        .map_or_else(|| stored_name.clone(), |n| n.trim().to_string());
     let description = args
         .description
         .as_deref()
@@ -381,17 +293,15 @@ pub fn routes_edit(
     let router = args
         .router
         .as_deref()
-        .map_or_else(|| stored_router.clone(), |r| r.trim().to_string());
+        .map_or_else(|| stored_router.clone(), |r| Some(r.trim().to_string()));
 
     let mut entries = if args.clear_cidrs {
-        Vec::new()
+        Map::new()
     } else {
         current_entries.clone()
     };
-    for gone in trimmed(&args.remove_cidr) {
-        let before = entries.len();
-        entries.retain(|(c, _)| c != gone);
-        if entries.len() == before && output == OutputMode::Human {
+    for gone in args.remove_cidr.iter().map(|c| c.trim()) {
+        if entries.shift_remove(gone).is_none() && output == OutputMode::Human {
             eprintln!("warning: the route does not carry CIDR \"{gone}\"");
         }
     }
@@ -405,8 +315,21 @@ pub fn routes_edit(
                 .map(|c| (c.trim().to_string(), false)),
         )
     {
-        if !entries.iter().any(|(c, _)| c == &cidr) {
-            entries.push((cidr, install));
+        match entries.get_mut(&cidr).and_then(Value::as_object_mut) {
+            Some(existing) => {
+                // Omitted `install` means `true`; only rewrite when the effective
+                // flag changes so a no-op re-add doesn't trigger a PUT.
+                let current_install = existing
+                    .get("install")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if current_install != install {
+                    existing.insert("install".into(), json!(install));
+                }
+            }
+            None => {
+                entries.insert(cidr, json!({ "install": install }));
+            }
         }
     }
     if entries.is_empty() {
@@ -419,13 +342,13 @@ pub fn routes_edit(
     let unchanged = name == stored_name
         && description == stored_description
         && router == stored_router
-        && entries == current_entries
+        && maps_equal(&entries, &current_entries)
         && rules == *current_rules;
     let body = json!({
         "name": name,
         "description": description,
         "routerHostID": router,
-        "routableCIDRs": routable_cidrs_object(&entries),
+        "routableCIDRs": Value::Object(entries),
         "firewallRules": rules,
     });
 
@@ -467,27 +390,11 @@ pub fn routes_delete(
             let data = &client.get_route(id)?["data"];
             Ok(Described {
                 name: sanitize_for_display(str_field(data, "name")),
-                detail: routable_cidrs(data).join(", "),
+                detail: sanitize_for_display(&routable_cidrs(data).join(", ")),
             })
         },
         || client.delete_route(id),
     )
-}
-
-/// Say which `--remove-rule` specs matched nothing, in human mode only.
-fn warn_unmatched(output: OutputMode, flag: &str, specs: &[String], unmatched: &[usize]) {
-    if output == OutputMode::Human {
-        for i in unmatched {
-            eprintln!(
-                "warning: no rule matched {flag} \"{}\"",
-                sanitize_for_display(&specs[*i])
-            );
-        }
-    }
-}
-
-fn trimmed(values: &[String]) -> Vec<&str> {
-    values.iter().map(|v| v.trim()).collect()
 }
 
 pub fn routes_list(client: &Client, page: &PageArgs, output: OutputMode) -> anyhow::Result<()> {
@@ -548,20 +455,7 @@ fn routable_cidrs(data: &Value) -> Vec<String> {
 /// rules with a LOCAL CIDR column in front. The same strictness applies:
 /// a rule this code can't read is an error, not a wider rule.
 fn render_route(data: &Value, role_names: &HashMap<String, String>) -> anyhow::Result<String> {
-    let rules = checked_firewall_rules(data)?;
-    // The shared check covers the rule's source and ports; a route rule
-    // also has a destination, which a blank cell would misreport as "all".
-    for (i, rule) in rules.iter().enumerate() {
-        if rule
-            .get("localCIDR")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
-        {
-            anyhow::bail!(
-                "unexpected response: firewall rule {i}: localCIDR missing or not a string"
-            );
-        }
-    }
+    let rules = checked_route_firewall_rules(data)?;
 
     let id = sanitize_for_display(str_field(data, "id"));
     let mut out = match sanitize_for_display(str_field(data, "name")) {
@@ -625,7 +519,8 @@ fn render_route(data: &Value, role_names: &HashMap<String, String>) -> anyhow::R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::rules::rules_match;
+    use crate::cli::RouteRuleEditArgs;
+    use crate::commands::rules::{parse_rule_spec, rules_match};
     use serde_json::json;
 
     fn create_args(
@@ -645,6 +540,40 @@ mod tests {
         }
     }
 
+    fn edit_args(id: &str) -> RouteEditArgs {
+        RouteEditArgs {
+            route_id: id.to_string(),
+            name: None,
+            description: None,
+            router: None,
+            add_cidr: Vec::new(),
+            add_not_installed: Vec::new(),
+            remove_cidr: Vec::new(),
+            clear_cidrs: false,
+            rules: RouteRuleEditArgs::default(),
+        }
+    }
+
+    #[test]
+    fn validate_ipv4_cidr_requires_canonical_ipv4_and_prefix() {
+        for ok in ["0.0.0.0/0", "10.0.0.0/8", "192.168.14.56/32"] {
+            assert!(validate_ipv4_cidr("--cidr", ok).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            "10.0.0.0",
+            "999.0.0.0/8",
+            "+10.0.0.0/8",
+            "01.0.0.0/8",
+            "10.0.0.0/33",
+            "10.0.0.0/+8",
+            "10.0.0.0/08",
+            "10.0.0.0/",
+            "fd00::/64",
+        ] {
+            assert!(validate_ipv4_cidr("--cidr", bad).is_err(), "{bad:?}");
+        }
+    }
+
     #[test]
     fn route_rule_spec_requires_local_and_validates_cidr() {
         assert!(
@@ -657,7 +586,7 @@ mod tests {
             parse_route_rule_spec("tcp/22,local=999.0.0.0/8")
                 .unwrap_err()
                 .to_string()
-                .contains("octet out of range")
+                .contains("not a valid IPv4 address")
         );
         assert!(
             parse_route_rule_spec("tcp/22,local=10.0.0.0/33")
@@ -671,6 +600,13 @@ mod tests {
                 .to_string()
                 .contains("takes no ports")
         );
+        // Role/tag rule parser must continue rejecting `local=`.
+        assert!(
+            parse_rule_spec("tcp/22,local=10.0.0.0/8")
+                .unwrap_err()
+                .to_string()
+                .contains("unknown rule field")
+        );
         let rule = parse_route_rule_spec("tcp/22,local=192.168.14.0/26,desc=ssh").unwrap();
         assert_eq!(rule["localCIDR"], "192.168.14.0/26");
         assert_eq!(rule["description"], "ssh");
@@ -678,15 +614,10 @@ mod tests {
 
     #[test]
     fn create_preflight_checks_name_host_and_cidrs() {
+        let host = "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         assert!(
-            validate_route_create_preflight(&create_args(
-                "",
-                "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                &["10.0.0.0/8"],
-                &[],
-                &[]
-            ))
-            .is_err()
+            validate_route_create_preflight(&create_args("", host, &["10.0.0.0/8"], &[], &[]))
+                .is_err()
         );
         assert!(
             validate_route_create_preflight(&create_args(
@@ -698,20 +629,15 @@ mod tests {
             ))
             .is_err()
         );
+        assert!(validate_route_create_preflight(&create_args("ok", host, &[], &[], &[])).is_err());
         assert!(
-            validate_route_create_preflight(&create_args(
-                "ok",
-                "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                &["10.0.0.0/33"],
-                &[],
-                &[]
-            ))
-            .is_err()
+            validate_route_create_preflight(&create_args("ok", host, &["10.0.0.0/33"], &[], &[]))
+                .is_err()
         );
         assert!(
             validate_route_create_preflight(&create_args(
                 "ok",
-                "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                host,
                 &["10.0.0.0/8"],
                 &["10.0.0.0/8"],
                 &[]
@@ -721,7 +647,7 @@ mod tests {
         assert!(
             validate_route_create_preflight(&create_args(
                 "ok",
-                "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                host,
                 &["10.0.0.0/8"],
                 &[],
                 &["tcp/22"]
@@ -729,9 +655,13 @@ mod tests {
             .is_err()
         );
         assert!(
+            validate_route_create_preflight(&create_args("ok", host, &[], &["10.0.0.0/8"], &[]))
+                .is_ok()
+        );
+        assert!(
             validate_route_create_preflight(&create_args(
                 "ok",
-                "host-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                host,
                 &["10.0.0.0/8"],
                 &[],
                 &["tcp/22,local=0.0.0.0/0"]
@@ -741,25 +671,59 @@ mod tests {
     }
 
     #[test]
+    fn edit_preflight_checks_clear_cidrs_and_overlaps() {
+        let id = "route-WWEWSRIBWD77UALE2F3BIOXCFM";
+        // No edits at all fails.
+        assert!(validate_route_edit_preflight(&edit_args(id)).is_err());
+
+        // `--clear-cidrs` alone leaves an empty route, so preflight rejects it.
+        let mut clear_only = edit_args(id);
+        clear_only.clear_cidrs = true;
+        assert!(
+            validate_route_edit_preflight(&clear_only)
+                .unwrap_err()
+                .to_string()
+                .contains("--clear-cidrs requires at least one")
+        );
+
+        // `--clear-cidrs` with `--add-cidr` or `--add-not-installed` is valid.
+        let mut replace = edit_args(id);
+        replace.clear_cidrs = true;
+        replace.add_cidr = vec!["10.0.0.0/8".into()];
+        assert!(validate_route_edit_preflight(&replace).is_ok());
+
+        // Overlap between `--add-cidr` and `--add-not-installed` fails.
+        let mut overlap = edit_args(id);
+        overlap.add_cidr = vec!["10.0.0.0/8".into()];
+        overlap.add_not_installed = vec!["10.0.0.0/8".into()];
+        assert!(
+            validate_route_edit_preflight(&overlap)
+                .unwrap_err()
+                .to_string()
+                .contains("given in both --add-cidr and --add-not-installed")
+        );
+    }
+
+    #[test]
     fn current_routable_cidrs_rejects_bad_shapes() {
         assert!(current_routable_cidrs(&json!({"routableCIDRs": "nope"})).is_err());
         assert!(
             current_routable_cidrs(&json!({"routableCIDRs": {"bad": {"install": true}}})).is_err()
         );
+        assert!(current_routable_cidrs(&json!({"routableCIDRs": {"10.0.0.0/8": false}})).is_err());
         assert!(
             current_routable_cidrs(&json!({"routableCIDRs": {"10.0.0.0/8": {"install": "yes"}}}))
                 .is_err()
         );
-        assert_eq!(
-            current_routable_cidrs(
-                &json!({"routableCIDRs": {"10.0.0.0/8": {"install": false}, "192.168.0.0/16": {}}})
-            )
-            .unwrap(),
-            [
-                ("10.0.0.0/8".to_string(), false),
-                ("192.168.0.0/16".to_string(), true)
-            ]
-        );
+        let parsed = current_routable_cidrs(&json!({
+            "routableCIDRs": {
+                "10.0.0.0/8": {"install": false},
+                "192.168.0.0/16": {}
+            }
+        }))
+        .unwrap();
+        assert_eq!(parsed["10.0.0.0/8"], json!({"install": false}));
+        assert_eq!(parsed["192.168.0.0/16"], json!({}));
     }
 
     #[test]

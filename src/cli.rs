@@ -3,8 +3,7 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 
 use crate::api::MAX_PAGE_SIZE;
-use crate::commands::routes::ROUTE_RULE_SPEC_HELP;
-use crate::commands::rules::RULE_SPEC_HELP;
+use crate::commands::rules::{ROUTE_RULE_SPEC_HELP, RULE_SPEC_HELP};
 use crate::output::OutputMode;
 
 /// Links shown at the end of `dn --help`: the API reference the commands wrap
@@ -62,7 +61,7 @@ pub enum Command {
         #[command(subcommand)]
         command: NetworkCommand,
     },
-    /// Inspect routes: the IPv4 ranges a router host forwards for
+    /// Inspect and manage routes: the IPv4 ranges a router host forwards for
     #[command(alias = "routes")]
     Route {
         #[command(subcommand)]
@@ -352,19 +351,21 @@ pub struct RouteEditArgs {
     /// Replace the router host (host-…)
     #[arg(long, value_name = "HOST_ID", value_parser = non_blank)]
     pub router: Option<String>,
-    /// Add an IPv4 CIDR the router installs on subscribing hosts.
-    /// Repeatable.
-    #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
+    /// Add an IPv4 CIDR the router installs on subscribing hosts, or mark
+    /// an existing one installed. Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank)]
     pub add_cidr: Vec<String>,
     /// Add an IPv4 CIDR that is only reachable, not installed on subscribing
-    /// hosts (`install: false`). Repeatable.
-    #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
+    /// hosts (`install: false`), or mark an existing one not installed.
+    /// Repeatable.
+    #[arg(long, value_name = "CIDR", value_parser = non_blank)]
     pub add_not_installed: Vec<String>,
     /// Remove these IPv4 CIDRs, wherever they appear (installed or not).
     /// Repeatable.
     #[arg(long, value_name = "CIDR", value_parser = non_blank, conflicts_with = "clear_cidrs")]
     pub remove_cidr: Vec<String>,
-    /// Remove every routable CIDR, before any --add-cidr is applied
+    /// Remove every routable CIDR, before any --add-cidr or --add-not-installed
+    /// is applied
     #[arg(long)]
     pub clear_cidrs: bool,
     #[command(flatten)]
@@ -1539,6 +1540,99 @@ mod tests {
             help.contains("https://www.defined.net/docs/openapi.yaml"),
             "{help}"
         );
+    }
+
+    #[test]
+    fn parses_route_create_edit_and_delete() {
+        let cli = Cli::try_parse_from([
+            "dn",
+            "route",
+            "create",
+            "Office LAN",
+            "--description",
+            "to the printers",
+            "--router",
+            "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI",
+            "--cidr",
+            "192.168.14.0/26",
+            "--not-installed",
+            "10.9.0.0/16",
+            "--rule",
+            "tcp/22,local=192.168.14.0/26",
+        ])
+        .unwrap();
+        let Command::Route {
+            command: RouteCommand::Create(args),
+        } = cli.command
+        else {
+            panic!("expected RouteCommand::Create");
+        };
+        assert_eq!(args.name, "Office LAN");
+        assert_eq!(args.description.as_deref(), Some("to the printers"));
+        assert_eq!(args.router, "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI");
+        assert_eq!(args.cidr, ["192.168.14.0/26"]);
+        assert_eq!(args.not_installed, ["10.9.0.0/16"]);
+        assert_eq!(args.rules, ["tcp/22,local=192.168.14.0/26"]);
+
+        // `--clear-cidrs` pairs with `--add-cidr` / `--add-not-installed` to replace the set.
+        let cli = Cli::try_parse_from([
+            "dn",
+            "route",
+            "edit",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "--clear-cidrs",
+            "--add-cidr",
+            "10.0.0.0/8",
+            "--add-not-installed",
+            "172.16.0.0/12",
+            "--clear-rules",
+            "--add-rule",
+            "icmp,local=10.0.0.0/8",
+        ])
+        .unwrap();
+        let Command::Route {
+            command: RouteCommand::Edit(args),
+        } = cli.command
+        else {
+            panic!("expected RouteCommand::Edit");
+        };
+        assert!(args.clear_cidrs);
+        assert_eq!(args.add_cidr, ["10.0.0.0/8"]);
+        assert_eq!(args.add_not_installed, ["172.16.0.0/12"]);
+        assert!(args.rules.clear_rules);
+        assert_eq!(args.rules.add_rule, ["icmp,local=10.0.0.0/8"]);
+
+        // `--clear-cidrs` conflicts with `--remove-cidr`; `--clear-rules` with `--remove-rule`.
+        for extra in [
+            ["--clear-cidrs", "--remove-cidr", "10.0.0.0/8"],
+            ["--clear-rules", "--remove-rule", "icmp,local=10.0.0.0/8"],
+        ] {
+            let argv = ["dn", "route", "edit", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA"]
+                .into_iter()
+                .chain(extra);
+            assert_eq!(
+                Cli::try_parse_from(argv).err().map(|e| e.kind()),
+                Some(clap::error::ErrorKind::ArgumentConflict),
+                "{extra:?}"
+            );
+        }
+
+        let cli = Cli::try_parse_from([
+            "dn",
+            "routes",
+            "delete",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+            "-y",
+        ])
+        .unwrap();
+        let Command::Route {
+            command: RouteCommand::Delete(args),
+        } = cli.command
+        else {
+            panic!("expected RouteCommand::Delete");
+        };
+        assert_eq!(args.route_id, "route-YD7TPBTG7LCK3B7WUHZV3MP4VA");
+        assert!(args.yes);
     }
 
     #[test]

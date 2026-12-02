@@ -1,0 +1,8 @@
+---
+source: tests/human_output.rs
+description: A route edit that changes nothing skips the update and says so.
+---
+$ dn route edit route-YD7TPBTG7LCK3B7WUHZV3MP4VA --description to the printers
+--- stderr
+note: using <API_URL> (from DEFINED_API_URL)
+nothing changed — skipping update

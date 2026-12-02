@@ -334,6 +334,19 @@ const ROUTE_LIST_ROUTES: &[Route] = &[
         OK,
         ROUTE,
     ),
+    ("POST", "/v1/routes", OK, ROUTE),
+    (
+        "PUT",
+        "/v1/routes/route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+        OK,
+        ROUTE,
+    ),
+    (
+        "DELETE",
+        "/v1/routes/route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+        OK,
+        DELETED,
+    ),
     ("GET", "/v1/roles", OK, ROLES),
 ];
 
@@ -555,6 +568,14 @@ human_output! {
         ROUTE_LIST_ROUTES, &[], &["route", "list"];
     route_get: "Route detail view with rules by local CIDR and the allowed role named.",
         ROUTE_LIST_ROUTES, &[], &["route", "get", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA"];
+    route_create: "Created route, shown like route get.",
+        ROUTE_LIST_ROUTES, &[], &["route", "create", "Office LAN", "--router", "host-KQ4ZB7MXRWEPNA2C5TJ3YVHLDI", "--cidr", "192.168.14.0/26", "--not-installed", "10.9.0.0/16", "--rule", "tcp/22,local=192.168.14.56/32,from=role-4422IV4X6SJS6PO5PWQUEOLXAE,desc=ssh to the printer"];
+    route_edit: "Edited route, warning about a removed CIDR and rule it did not carry.",
+        ROUTE_LIST_ROUTES, &[], &["route", "edit", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA", "--add-cidr", "172.16.0.0/12", "--remove-cidr", "10.8.0.0/16", "--remove-rule", "udp/53,local=0.0.0.0/0"];
+    route_edit_unchanged: "A route edit that changes nothing skips the update and says so.",
+        ROUTE_LIST_ROUTES, &[], &["route", "edit", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA", "--description", "to the printers"];
+    route_delete: "Route delete with --yes names the deleted route.",
+        ROUTE_LIST_ROUTES, &[], &["route", "delete", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA", "--yes"];
     role_list: "Role table.",
         ROLE_ROUTES, &[], &["role", "list"];
     role_get: "Role with its firewall rules; a rule allowing another role shows it by name.",

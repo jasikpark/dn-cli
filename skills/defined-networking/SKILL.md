@@ -482,6 +482,57 @@ roles) and whose `localCIDR` covers the destination. Human output lists the
 ranges, then the rules by local CIDR with the role named. Key permission:
 `routes:read` (plus `roles:list` to name roles; without it ids show).
 
+### Create a route — `dn route create`
+
+```bash
+dn route create <NAME> --router <HOST_ID> --cidr <CIDR> --json
+dn route create <NAME> --router <HOST_ID> --cidr <CIDR> --not-installed <CIDR> --rule <RULE> --json
+```
+
+Returns `{ "data": route }` in the `route get` shape. `<NAME>` is 1–50
+characters and unique in the organization; `--router <HOST_ID>` is required
+(find ids with `dn host list --json`). Pass at least one IPv4 range with
+`--cidr` (installed on subscribing hosts) or `--not-installed` (reachable
+only, `install: false`); both are repeatable. `--rule` (repeatable) takes the
+same rule spec grammar as `role create` plus a required `local=<CIDR>`
+(`0.0.0.0/0` for all routed ranges); with none, the router accepts no inbound
+traffic for these ranges. Hosts reach the route only once a tag subscribes to
+it (`dn tag edit --add-route`). Key permission: `routes:create`.
+
+### Edit a route — `dn route edit`
+
+```bash
+dn route edit <ROUTE_ID> --name <NAME> --description <TEXT> --router <HOST_ID> --json
+dn route edit <ROUTE_ID> --add-cidr <CIDR> --add-not-installed <CIDR> --remove-cidr <CIDR> --json
+dn route edit <ROUTE_ID> --clear-cidrs --add-cidr <CIDR> --json
+dn route edit <ROUTE_ID> --add-rule <RULE> --remove-rule <RULE> --clear-rules --json
+```
+
+Returns `{ "data": route }` after the change. Like `role edit`, the API's
+route update replaces the whole route, so `dn` reads it first, applies the
+flags, and writes back everything else unchanged. Removes run before adds.
+`--add-cidr` / `--add-not-installed` also flip an existing CIDR's `install`
+flag; `--clear-cidrs` replaces the ranges and requires at least one
+`--add-cidr` or `--add-not-installed`. Rule flags behave as on `role edit`,
+matching on `localCIDR` as well. An edit that changes nothing makes no write:
+`--json` echoes the current route, otherwise stderr says so. If the route read
+back has a field or rule in a shape `dn` doesn't understand, the edit fails
+rather than writing a guess over it. Key permission: `routes:update` (plus
+`routes:read` for the initial read).
+
+### Delete a route — `dn route delete`
+
+```bash
+dn route delete <ROUTE_ID> --yes --json
+```
+
+Returns `{ "id": "route-…", "deleted": true }`. Same `--yes` rule as
+`host delete`. Key permission: `routes:delete`.
+
+**You MUST confirm with the user before running this**, naming the route and
+its routable CIDRs (`dn route list --json`). Subscribing hosts keep their
+overlay addresses but lose access to those routed ranges. One id per call.
+
 ### List roles — `dn role list`
 
 ```bash
@@ -863,6 +914,8 @@ One id per call.
 | `join-key edit` | a write: extending or removing the expiry keeps a token enrolling hosts for longer. Confirm with the user first. |
 | `join-key delete` | a write that cuts off future enrollments only; already-enrolled hosts stay. Confirm the key by name with the user first. It is the right response to a leaked token, followed by reviewing the hosts it enrolled (`dn host list --json`, by `createdAt` and the key's tags). |
 | `role create`, `role edit`, `tag create`, `tag edit` | a write: rules change what inbound traffic every host with that role or tag accepts, and a tag's route subscriptions change what those hosts can reach. Confirm the role or tag and the rules or routes being added or removed with the user first; name it when a rule allows all hosts on any protocol and port. |
+| `route create`, `route edit` | a write: changes which IPv4 ranges a router host forwards and what inbound traffic it accepts for them. Confirm the route, router host, CIDRs, and rules with the user first; name it when a rule allows all hosts on any protocol and port. |
 | `host delete` | destructive and irreversible: the device loses network access, and getting it back means creating a new host and re-enrolling. Always get explicit user confirmation for the specific host. |
 | `role delete`, `tag delete` | destructive and irreversible: the firewall rules go with it, which can change what traffic hosts that had it can receive. Always get explicit user confirmation for the specific role or tag. |
+| `route delete` | destructive and irreversible: subscribing hosts lose access to the route's IPv4 ranges. Always get explicit user confirmation for the specific route. |
 | `network delete` | destructive and irreversible, though the API refuses while the network has hosts. Always get explicit user confirmation for the specific network. |

@@ -1,0 +1,8 @@
+---
+source: tests/human_output.rs
+description: Route delete with --yes names the deleted route.
+---
+$ dn route delete route-YD7TPBTG7LCK3B7WUHZV3MP4VA --yes
+Deleted route "Office LAN" (route-YD7TPBTG7LCK3B7WUHZV3MP4VA).
+--- stderr
+note: using <API_URL> (from DEFINED_API_URL)
