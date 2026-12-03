@@ -72,7 +72,7 @@ pub fn validate_tag_edit_preflight(args: &TagEditArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn check_description(description: Option<&str>) -> anyhow::Result<()> {
+pub(crate) fn check_description(description: Option<&str>) -> anyhow::Result<()> {
     if let Some(d) = description
         && d.chars().count() > MAX_DESCRIPTION_CHARS
     {
@@ -154,7 +154,12 @@ fn current_routes(data: &Value) -> anyhow::Result<Vec<String>> {
 }
 
 /// Say which `--remove-rule` specs matched nothing, in human mode only.
-fn warn_unmatched(output: OutputMode, flag: &str, specs: &[String], unmatched: &[usize]) {
+pub(crate) fn warn_unmatched(
+    output: OutputMode,
+    flag: &str,
+    specs: &[String],
+    unmatched: &[usize],
+) {
     if output == OutputMode::Human {
         for i in unmatched {
             eprintln!(

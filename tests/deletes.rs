@@ -196,6 +196,13 @@ fn deletes_without_yes_are_refused_before_any_request() {
             "delete",
             "dnjoin-P3RCTXN5LVFGBMJNYF2QHKWDOA",
         ],
+        &["route", "delete", "route-YD7TPBTG7LCK3B7WUHZV3MP4VA"],
+        &[
+            "--json",
+            "route",
+            "delete",
+            "route-YD7TPBTG7LCK3B7WUHZV3MP4VA",
+        ],
     ] {
         let (url, seen) = serve();
         let out = dn(&url, args);
@@ -209,6 +216,22 @@ fn deletes_without_yes_are_refused_before_any_request() {
 }
 
 #[test]
+fn route_delete_with_yes_deletes_on_v1_without_a_lookup() {
+    let (url, seen) = serve();
+    let route = mock_id("route", "office lan");
+    let out = dn(&url, &["--json", "route", "delete", &route, "--yes"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        stdout_json(&out),
+        serde_json::json!({"id": route, "deleted": true})
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [format!("DELETE /v1/routes/{route}")]
+    );
+}
+
+#[test]
 fn deletes_reject_malformed_ids_before_any_request() {
     for args in [
         &["role", "delete", "role/../hosts", "--yes"][..],
@@ -216,6 +239,7 @@ fn deletes_reject_malformed_ids_before_any_request() {
         &["network", "delete", "network-1/x", "--yes"],
         &["host", "delete", "host-1?x", "--yes"],
         &["join-key", "delete", "dnjoin-1#x", "--yes"],
+        &["route", "delete", "route-1/x", "--yes"],
     ] {
         let (url, seen) = serve();
         let out = dn(&url, args);

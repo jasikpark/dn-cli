@@ -1,5 +1,5 @@
 //! Firewall rule specs: the value `--rule`, `--add-rule` and `--remove-rule`
-//! take on `role` and `tag` create/edit, and the JSON rule it becomes.
+//! take on `role`, `tag`, and `route` create/edit, and the JSON rule it becomes.
 
 use std::collections::BTreeSet;
 
@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 
 use super::firewall::rule_ports;
 use super::hosts::parse_tag;
+use super::routes::validate_ipv4_cidr;
 use crate::ids::validate_id;
 
-/// The grammar, shown as the flags' long help.
+/// The grammar, shown as the flags' long help on `role` and `tag`.
 pub const RULE_SPEC_HELP: &str = "\
 A firewall rule: PROTO[/PORTS][,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
 
@@ -25,10 +26,37 @@ Examples:
   tcp/443,desc=https from anywhere
   udp/53,from=role-B2RPGZ2TEPSZO5EGJJAX5LNN7M,tag=env:prod,tag=site:hou,desc=dns";
 
+/// The grammar for `--rule` / `--add-rule` / `--remove-rule` on `route`:
+/// same as [`RULE_SPEC_HELP`], plus required `local=` for the destination CIDR.
+pub const ROUTE_RULE_SPEC_HELP: &str = "\
+A route firewall rule: PROTO[/PORTS],local=CIDR[,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
+
+PROTO is any, tcp, udp or icmp. PORTS is one port (22) or a range (8000-9000); \
+leave it off to allow every port (icmp takes none). local= is the IPv4 CIDR \
+the rule applies to; it is required (use 0.0.0.0/0 to apply to all). from= allows \
+only hosts with that role; tag= (repeatable) only hosts carrying every tag \
+given; leave both off to allow all hosts. desc= must come last and may \
+contain commas. A tag whose value contains a comma can't be written in a spec.
+
+Examples:
+  tcp/22,local=192.168.14.0/26
+  udp/53,local=0.0.0.0/0,from=role-B2RPGZ2TEPSZO5EGJJAX5LNN7M,desc=dns";
+
 /// Parse one rule spec into the API's `FirewallRule` object, with every
 /// field present: `allowedRoleID` and `allowedTags` are `null` when the rule
 /// allows all hosts, `portRange` is `null` for every port.
 pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
+    parse_rule_spec_inner(spec, false)
+}
+
+/// Parse one route rule spec into the API's `FirewallRuleWithCIDR` object,
+/// with every field present. `local=` is required — a rule without it would
+/// otherwise render as applying to every range.
+pub fn parse_route_rule_spec(spec: &str) -> anyhow::Result<Value> {
+    parse_rule_spec_inner(spec, true)
+}
+
+fn parse_rule_spec_inner(spec: &str, require_local_cidr: bool) -> anyhow::Result<Value> {
     let spec = spec.trim();
     if spec.is_empty() {
         bail!("rule must not be empty");
@@ -54,6 +82,12 @@ pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
         bail!("an icmp rule takes no ports");
     }
 
+    let expected_fields = if require_local_cidr {
+        "local=, from=, tag= or desc="
+    } else {
+        "from=, tag= or desc="
+    };
+    let mut local_cidr: Option<String> = None;
     let mut role = Value::Null;
     let mut tags: Vec<String> = Vec::new();
     let mut description = String::new();
@@ -61,7 +95,7 @@ pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
     while !rest.is_empty() {
         let (key, after) = rest
             .split_once('=')
-            .ok_or_else(|| anyhow!("expected from=, tag= or desc=, got {rest:?}"))?;
+            .ok_or_else(|| anyhow!("expected {expected_fields}, got {rest:?}"))?;
         let key = key.trim();
         if key != "tag" && seen.iter().any(|s| s == key) {
             bail!("{key}= given twice");
@@ -79,6 +113,10 @@ pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
             bail!("{key}= must not be empty");
         }
         match key {
+            "local" if require_local_cidr => {
+                validate_ipv4_cidr("local=", value)?;
+                local_cidr = Some(value.to_string());
+            }
             "from" => {
                 validate_id("role", value).map_err(|e| anyhow!("from=: {e}"))?;
                 role = json!(value);
@@ -95,19 +133,31 @@ pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
                 }
                 description = value.to_string();
             }
-            other => bail!("unknown rule field {other:?}; expected from=, tag= or desc="),
+            other => bail!("unknown rule field {other:?}; expected {expected_fields}"),
         }
         seen.push(key.to_string());
         rest = next;
     }
 
-    Ok(json!({
-        "protocol": protocol,
-        "portRange": port_range,
-        "allowedRoleID": role,
-        "allowedTags": if tags.is_empty() { Value::Null } else { json!(tags) },
-        "description": description,
-    }))
+    if require_local_cidr {
+        let local_cidr = local_cidr.ok_or_else(|| anyhow!("local= must not be omitted"))?;
+        Ok(json!({
+            "protocol": protocol,
+            "portRange": port_range,
+            "localCIDR": local_cidr,
+            "allowedRoleID": role,
+            "allowedTags": if tags.is_empty() { Value::Null } else { json!(tags) },
+            "description": description,
+        }))
+    } else {
+        Ok(json!({
+            "protocol": protocol,
+            "portRange": port_range,
+            "allowedRoleID": role,
+            "allowedTags": if tags.is_empty() { Value::Null } else { json!(tags) },
+            "description": description,
+        }))
+    }
 }
 
 /// `N` or `N-M` as the API's `{from, to}`, both in 1..=65535 with
@@ -133,16 +183,17 @@ fn parse_ports(ports: &str) -> anyhow::Result<Value> {
     Ok(json!({ "from": from, "to": to }))
 }
 
-/// Whether two rules allow the same traffic: same protocol, ports, and
-/// allowed role and tags. The description is a label, so it doesn't count.
-/// Ports compare the way the `role get` table reads them ([`rule_ports`]):
-/// a null range, a range starting at 0, and any range on an ICMP rule all
-/// mean every port, so `--remove-rule any` finds an allow-everything rule
-/// the API stored as `{from: 0, to: 0}`.
+/// Whether two rules allow the same traffic: same protocol, ports, allowed
+/// role and tags, and (for route rules) `localCIDR`. The description is a
+/// label, so it doesn't count. Ports compare the way the `role get` table
+/// reads them ([`rule_ports`]): a null range, a range starting at 0, and any
+/// range on an ICMP rule all mean every port, so `--remove-rule any` finds an
+/// allow-everything rule the API stored as `{from: 0, to: 0}`.
 pub fn rules_match(a: &Value, b: &Value) -> bool {
     let protocol = |r: &Value| r["protocol"].as_str().map(str::to_ascii_uppercase);
     let ports = rule_ports;
     let role = |r: &Value| r["allowedRoleID"].as_str().map(str::to_string);
+    let local_cidr = |r: &Value| r["localCIDR"].as_str().map(str::to_string);
     let tags = |r: &Value| -> BTreeSet<String> {
         r["allowedTags"]
             .as_array()
@@ -152,10 +203,14 @@ pub fn rules_match(a: &Value, b: &Value) -> bool {
             .map(str::to_string)
             .collect()
     };
-    protocol(a) == protocol(b) && ports(a) == ports(b) && role(a) == role(b) && tags(a) == tags(b)
+    protocol(a) == protocol(b)
+        && ports(a) == ports(b)
+        && role(a) == role(b)
+        && tags(a) == tags(b)
+        && local_cidr(a) == local_cidr(b)
 }
 
-/// The rule edits `role edit` and `tag edit` take, already parsed.
+/// The rule edits `role edit`, `tag edit`, and `route edit` take, already parsed.
 #[derive(Debug)]
 pub struct RuleEdits {
     pub clear: bool,
