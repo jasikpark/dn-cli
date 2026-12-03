@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project are documented here.
+## 0.4.13 (2026-12-03)
+
+### Features
+
+- enable post-quantum TLS key exchange (#212)
+- add create, edit, and delete (#210)
+
 ## 0.4.12 (2026-12-01)
 
 ### Features
