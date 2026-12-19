@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 type Request = (String, String, Value);
 
 fn serve(body: &'static str) -> (String, Arc<Mutex<Vec<Request>>>) {
-    serve_by_method(body, body)
+    serve_with(move |_| ("200 OK", body))
 }
 
 /// Like [`serve`], but answers `POST` with `created`, so a test can tell the
@@ -24,6 +24,14 @@ fn serve(body: &'static str) -> (String, Arc<Mutex<Vec<Request>>>) {
 fn serve_by_method(
     body: &'static str,
     created: &'static str,
+) -> (String, Arc<Mutex<Vec<Request>>>) {
+    serve_with(move |method| ("200 OK", if method == "POST" { created } else { body }))
+}
+
+/// A mock answering each request with the status line and body `respond`
+/// picks for its method.
+fn serve_with(
+    respond: impl Fn(&str) -> (&'static str, &'static str) + Send + 'static,
 ) -> (String, Arc<Mutex<Vec<Request>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -55,11 +63,11 @@ fn serve_by_method(
             let mut parts = request_line.split(' ');
             let method = parts.next().unwrap_or_default().to_string();
             let target = parts.next().unwrap_or_default().to_string();
-            let body = if method == "POST" { created } else { body };
+            let (status, body) = respond(&method);
             log.lock().unwrap().push((method, target, sent));
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
@@ -415,6 +423,80 @@ fn role_create_with_a_from_self_rule_creates_then_adds_it() {
         "role-SIG63P27J3J7OJN5ICLG3S4NEE"
     );
     assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn a_failed_self_rule_write_names_the_created_role_and_keeps_the_api_error() {
+    let (url, seen) = serve_with(|method| match method {
+        "POST" => ("200 OK", CREATED_ROLE),
+        _ => (
+            "403 Forbidden",
+            r#"{"errors":[{"code":"ERR_FORBIDDEN","message":"missing roles:update"}]}"#,
+        ),
+    });
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "create",
+            "DB cluster B",
+            "--rule",
+            "tcp/5432,from=self",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(requests(&seen).len(), 2);
+    let payload: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(payload["status"], 403, "{payload}");
+    assert_eq!(payload["errors"][0]["code"], "ERR_FORBIDDEN");
+    let message = payload["errors"][0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with(
+            "created role role-SIG63P27J3J7OJN5ICLG3S4NEE without its from=self rules"
+        ),
+        "{message}"
+    );
+    assert!(message.ends_with(": missing roles:update"), "{message}");
+}
+
+#[test]
+fn a_created_role_id_that_is_not_an_id_is_never_written_to() {
+    let (url, seen) = serve_by_method(
+        ROLE,
+        r#"{"data":{"id":"role-X/../../hosts","name":"B","description":"","firewallRules":[]},"metadata":{}}"#,
+    );
+    let out = dn(
+        &url,
+        &["role", "create", "B", "--rule", "tcp/5432,from=self"],
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(requests(&seen).len(), 1, "POST only, no PUT");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("created role id"));
+}
+
+#[test]
+fn retarget_self_does_not_suggest_itself() {
+    let (url, _) = serve_by_method(ROLE_SELF, CREATED_ROLE);
+    let out = dn(
+        &url,
+        &[
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "DB cluster B",
+            "--retarget-self",
+            "--add-rule",
+            "tcp/9000,from=role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("1 rule(s) still allow traffic from"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Pass --retarget-self"), "{stderr}");
 }
 
 #[test]

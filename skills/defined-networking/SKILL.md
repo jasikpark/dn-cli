@@ -596,8 +596,9 @@ dn role create <NAME> --description <TEXT> --rule <RULE> --rule <RULE> --json
 
 Returns `{ "data": role }` in the `role get` shape. `--rule` is repeatable
 and optional; a role with no rules allows no inbound traffic (hosts still
-accept what their tags allow). Key permission: `roles:create`. Names must be
-unique (`ERR_DUPLICATE_VALUE` otherwise) and 1–50 characters.
+accept what their tags allow). Key permission: `roles:create`, plus
+`roles:update` for a `from=self` rule. Names must be unique
+(`ERR_DUPLICATE_VALUE` otherwise) and 1–50 characters.
 
 #### Rule specs
 
@@ -617,7 +618,9 @@ PROTO[/PORTS][,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
 - On `role create`, `role edit`, and `role duplicate`, `from=self` means the
   role itself (the Terraform provider's `allowed_role_id = "self"`). A
   create with such a rule makes two writes: the role without it, then the
-  rule once the new id is known. Tags and routes refuse `from=self`.
+  rule once the new id is known, so it also needs `roles:update`. If the
+  second write fails, the role exists without those rules and the error
+  names it. Tags and routes refuse `from=self`.
 - `desc=` must be last and may contain commas. A tag whose value contains a
   comma can't be written in a spec.
 
@@ -667,7 +670,8 @@ source; the human output notes how many such rules there are.
 `--retarget-self` points them at the new role instead, so the new role's
 hosts reach each other the way the source's do. If the source has a rule or
 field `dn` doesn't understand, nothing is
-created. Key permissions: `roles:read` and `roles:create`. Names must be
+created. Key permissions: `roles:read` and `roles:create`, plus
+`roles:update` when the copy has a `from=self` rule (see below). Names must be
 unique (`ERR_DUPLICATE_VALUE` otherwise) and 1–50 characters.
 
 ### Delete a role — `dn role delete`

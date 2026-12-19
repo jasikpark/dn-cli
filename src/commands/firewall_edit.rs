@@ -8,7 +8,7 @@
 //! sent, and config overrides are never touched. A role is duplicated by
 //! reading it and posting its description and rules as a new role.
 
-use anyhow::{anyhow, bail};
+use anyhow::{Context, anyhow, bail};
 use serde_json::{Map, Value, json};
 
 use super::firewall::{checked_firewall_rules, render_role, render_tag, rule_role_names};
@@ -293,9 +293,14 @@ pub fn roles_duplicate(
         println!("Created role, copied from {source}");
         print!("{}", render_role(data, &rule_role_names(client, data))?);
         if still_from_source > 0 {
+            let hint = if args.retarget_self {
+                ""
+            } else {
+                " Pass --retarget-self to point them at the new role instead."
+            };
             eprintln!(
                 "note: {still_from_source} rule(s) still allow traffic from {source_id}, not from \
-                 the new role. Pass --retarget-self to point them at the new role instead."
+                 the new role.{hint}"
             );
         }
         Ok(())
@@ -326,14 +331,13 @@ fn create_role(
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("unexpected response: created role has no id"))?
         .to_string();
+    validate_id("role", &id).context("unexpected response: created role id")?;
     resolve_self(&mut rules, &id);
     let body = json!({ "description": description, "firewallRules": rules });
-    client.update_role(&id, &body).map_err(|e| {
-        anyhow!(
-            "created role {} without its from=self rules, but adding them failed \
-             (retry with `dn role edit {} --add-rule ...`): {e}",
-            sanitize_for_display(&id),
-            sanitize_for_display(&id)
+    client.update_role(&id, &body).with_context(|| {
+        format!(
+            "created role {id} without its from=self rules, but adding them failed \
+             (retry with `dn role edit {id} --add-rule ...`)"
         )
     })
 }
