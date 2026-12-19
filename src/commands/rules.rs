@@ -17,9 +17,10 @@ A firewall rule: PROTO[/PORTS][,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
 
 PROTO is any, tcp, udp or icmp. PORTS is one port (22) or a range (8000-9000); \
 leave it off to allow every port (icmp takes none). from= allows only hosts \
-with that role; tag= (repeatable) only hosts carrying every tag given; leave \
-both off to allow all hosts. desc= must come last and may contain commas. A \
-tag whose value contains a comma can't be written in a spec.
+with that role; on a role, from=self means the role itself. tag= \
+(repeatable) allows only hosts carrying every tag given; leave both off to \
+allow all hosts. desc= must come last and may contain commas. A tag whose \
+value contains a comma can't be written in a spec.
 
 Examples:
   tcp/22
@@ -42,21 +43,49 @@ Examples:
   tcp/22,local=192.168.14.0/26
   udp/53,local=0.0.0.0/0,from=role-B2RPGZ2TEPSZO5EGJJAX5LNN7M,desc=dns";
 
+/// The `from=` value naming the role a rule belongs to, spelled as the
+/// Defined Networking Terraform provider spells it (`allowed_role_id =
+/// "self"`). It never reaches the API: [`resolve_self`] swaps in the id.
+pub const SELF_ROLE: &str = "self";
+
 /// Parse one rule spec into the API's `FirewallRule` object, with every
 /// field present: `allowedRoleID` and `allowedTags` are `null` when the rule
-/// allows all hosts, `portRange` is `null` for every port.
+/// allows all hosts, `portRange` is `null` for every port. `from=self` is
+/// refused, since only a role has a self to refer to.
 pub fn parse_rule_spec(spec: &str) -> anyhow::Result<Value> {
-    parse_rule_spec_inner(spec, false)
+    parse_rule_spec_inner(spec, false, false)
+}
+
+/// [`parse_rule_spec`] for a role's own rules, where `from=self` is kept as
+/// [`SELF_ROLE`] for the caller to resolve once the role's id is known.
+pub fn parse_role_rule_spec(spec: &str) -> anyhow::Result<Value> {
+    parse_rule_spec_inner(spec, false, true)
+}
+
+/// Whether a rule allows traffic from [`SELF_ROLE`].
+pub fn allows_self(rule: &Value) -> bool {
+    rule["allowedRoleID"].as_str() == Some(SELF_ROLE)
+}
+
+/// Point every rule allowing [`SELF_ROLE`] at the role `id`.
+pub fn resolve_self(rules: &mut [Value], id: &str) {
+    for rule in rules.iter_mut().filter(|r| allows_self(r)) {
+        rule["allowedRoleID"] = json!(id);
+    }
 }
 
 /// Parse one route rule spec into the API's `FirewallRuleWithCIDR` object,
 /// with every field present. `local=` is required — a rule without it would
 /// otherwise render as applying to every range.
 pub fn parse_route_rule_spec(spec: &str) -> anyhow::Result<Value> {
-    parse_rule_spec_inner(spec, true)
+    parse_rule_spec_inner(spec, true, false)
 }
 
-fn parse_rule_spec_inner(spec: &str, require_local_cidr: bool) -> anyhow::Result<Value> {
+fn parse_rule_spec_inner(
+    spec: &str,
+    require_local_cidr: bool,
+    allow_self: bool,
+) -> anyhow::Result<Value> {
     let spec = spec.trim();
     if spec.is_empty() {
         bail!("rule must not be empty");
@@ -116,6 +145,9 @@ fn parse_rule_spec_inner(spec: &str, require_local_cidr: bool) -> anyhow::Result
             "local" if require_local_cidr => {
                 validate_ipv4_cidr("local=", value)?;
                 local_cidr = Some(value.to_string());
+            }
+            "from" if value == SELF_ROLE && !allow_self => {
+                bail!("from=self only works in a role's own rules");
             }
             "from" => {
                 validate_id("role", value).map_err(|e| anyhow!("from=: {e}"))?;
@@ -276,6 +308,24 @@ mod tests {
                    "allowedRoleID": "role-B2RPGZ2TEPSZO5EGJJAX5LNN7M", "allowedTags": ["env:prod", "site:hou"],
                    "description": "dns, primary"})
         );
+    }
+
+    #[test]
+    fn from_self_is_kept_for_a_role_and_refused_elsewhere() {
+        let mut rules = vec![parse_role_rule_spec("tcp/22,from=self").unwrap()];
+        assert!(allows_self(&rules[0]));
+        resolve_self(&mut rules, "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+        assert_eq!(rules[0]["allowedRoleID"], "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+        for err in [
+            parse_rule_spec("tcp/22,from=self"),
+            parse_route_rule_spec("tcp/22,local=10.0.0.0/8,from=self"),
+        ] {
+            assert!(
+                err.unwrap_err()
+                    .to_string()
+                    .contains("from=self only works")
+            );
+        }
     }
 
     #[test]

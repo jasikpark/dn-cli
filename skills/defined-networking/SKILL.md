@@ -614,6 +614,10 @@ PROTO[/PORTS][,from=ROLE_ID][,tag=KEY:VALUE]...[,desc=TEXT]
 - `from=` allows only hosts with that role; `tag=` (repeat it for several)
   only hosts carrying every tag given. Leave both off to allow all hosts.
   Both together means the source host needs the role *and* the tags.
+- On `role create`, `role edit`, and `role duplicate`, `from=self` means the
+  role itself (the Terraform provider's `allowed_role_id = "self"`). A
+  create with such a rule makes two writes: the role without it, then the
+  rule once the new id is known. Tags and routes refuse `from=self`.
 - `desc=` must be last and may contain commas. A tag whose value contains a
   comma can't be written in a spec.
 
@@ -648,6 +652,7 @@ the initial read).
 
 ```bash
 dn role duplicate <ROLE_ID> <NEW_NAME> --json
+dn role duplicate <ROLE_ID> <NEW_NAME> --retarget-self --json
 dn role duplicate <ROLE_ID> <NEW_NAME> --description <TEXT> --add-rule <RULE> --remove-rule <RULE> --json
 ```
 
@@ -657,10 +662,11 @@ for hosts that need nearly the same firewall but their own role. Returns
 copy endpoint, so `dn` reads the source and posts a new role; the source is
 never changed. `--description` replaces the copied description, and the rule
 flags apply to the copy exactly as on `role edit`. A rule allowing traffic
-`from=` the source role is copied as is, so it still names the source, not
-the new role; the human output notes how many such rules there are, and
-`dn role edit` changes them if hosts of the new role should reach each
-other. If the source has a rule or field `dn` doesn't understand, nothing is
+`from=` the source role is copied as is by default, so it still names the
+source; the human output notes how many such rules there are.
+`--retarget-self` points them at the new role instead, so the new role's
+hosts reach each other the way the source's do. If the source has a rule or
+field `dn` doesn't understand, nothing is
 created. Key permissions: `roles:read` and `roles:create`. Names must be
 unique (`ERR_DUPLICATE_VALUE` otherwise) and 1–50 characters.
 

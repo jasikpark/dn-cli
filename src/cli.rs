@@ -462,6 +462,11 @@ pub struct RoleDuplicateArgs {
     /// leaves it blank)
     #[arg(long, value_name = "TEXT")]
     pub description: Option<String>,
+    /// Point copied rules that allow traffic from the source role at the new
+    /// role instead, so the new role's hosts reach each other the way the
+    /// source's do. Without it they keep allowing the source role.
+    #[arg(long)]
+    pub retarget_self: bool,
     #[command(flatten)]
     pub rules: RuleEditArgs,
 }

@@ -13,7 +13,10 @@ use serde_json::{Map, Value, json};
 
 use super::firewall::{checked_firewall_rules, render_role, render_tag, rule_role_names};
 use super::hosts::parse_tag;
-use super::rules::{RuleEdits, apply_rule_edits, parse_rule_spec};
+use super::rules::{
+    RuleEdits, SELF_ROLE, allows_self, apply_rule_edits, parse_role_rule_spec, parse_rule_spec,
+    resolve_self,
+};
 use crate::api::Client;
 use crate::cli::{
     RoleCreateArgs, RoleDuplicateArgs, RoleEditArgs, RuleEditArgs, TagCreateArgs, TagEditArgs,
@@ -27,7 +30,7 @@ const MAX_ROLE_NAME_CHARS: usize = 50;
 pub fn validate_role_create_preflight(args: &RoleCreateArgs) -> anyhow::Result<()> {
     check_role_name(&args.name)?;
     check_description(args.description.as_deref())?;
-    parse_specs("--rule", &args.rules)?;
+    parse_specs(Holder::Role, "--rule", &args.rules)?;
     Ok(())
 }
 
@@ -37,7 +40,7 @@ pub fn validate_role_edit_preflight(args: &RoleEditArgs) -> anyhow::Result<()> {
         bail!("nothing to edit — pass --description, --add-rule, --remove-rule, or --clear-rules");
     }
     check_description(args.description.as_deref())?;
-    rule_edits(&args.rules)?;
+    rule_edits(Holder::Role, &args.rules)?;
     Ok(())
 }
 
@@ -45,7 +48,7 @@ pub fn validate_role_duplicate_preflight(args: &RoleDuplicateArgs) -> anyhow::Re
     validate_id("role", args.role_id.trim())?;
     check_role_name(&args.name)?;
     check_description(args.description.as_deref())?;
-    rule_edits(&args.rules)?;
+    rule_edits(Holder::Role, &args.rules)?;
     Ok(())
 }
 
@@ -60,7 +63,7 @@ fn check_role_name(name: &str) -> anyhow::Result<()> {
 pub fn validate_tag_create_preflight(args: &TagCreateArgs) -> anyhow::Result<()> {
     parse_tag(args.tag.trim())?;
     check_description(args.description.as_deref())?;
-    parse_specs("--rule", &args.rules)?;
+    parse_specs(Holder::Tag, "--rule", &args.rules)?;
     check_routes("--route", &args.routes)?;
     check_neighbour("--before", args.before.as_deref())?;
     check_neighbour("--after", args.after.as_deref())?;
@@ -81,7 +84,7 @@ pub fn validate_tag_edit_preflight(args: &TagEditArgs) -> anyhow::Result<()> {
         );
     }
     check_description(args.description.as_deref())?;
-    rule_edits(&args.rules)?;
+    rule_edits(Holder::Tag, &args.rules)?;
     check_routes("--add-route", &args.add_route)?;
     check_routes("--remove-route", &args.remove_route)?;
     check_neighbour("--before", args.before.as_deref())?;
@@ -112,10 +115,22 @@ fn check_neighbour(flag: &str, tag: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn parse_specs(flag: &str, specs: &[String]) -> anyhow::Result<Vec<Value>> {
+/// Which rule grammar a command takes: a role's own rules may say
+/// `from=self`, a tag's may not.
+#[derive(Clone, Copy)]
+enum Holder {
+    Role,
+    Tag,
+}
+
+fn parse_specs(holder: Holder, flag: &str, specs: &[String]) -> anyhow::Result<Vec<Value>> {
+    let parse = match holder {
+        Holder::Role => parse_role_rule_spec,
+        Holder::Tag => parse_rule_spec,
+    };
     specs
         .iter()
-        .map(|spec| parse_rule_spec(spec).map_err(|e| anyhow!("{flag} {spec:?}: {e}")))
+        .map(|spec| parse(spec).map_err(|e| anyhow!("{flag} {spec:?}: {e}")))
         .collect()
 }
 
@@ -127,11 +142,11 @@ fn has_route_edits(args: &TagEditArgs) -> bool {
     args.clear_routes || !args.add_route.is_empty() || !args.remove_route.is_empty()
 }
 
-fn rule_edits(args: &RuleEditArgs) -> anyhow::Result<RuleEdits> {
+fn rule_edits(holder: Holder, args: &RuleEditArgs) -> anyhow::Result<RuleEdits> {
     Ok(RuleEdits {
         clear: args.clear_rules,
-        remove: parse_specs("--remove-rule", &args.remove_rule)?,
-        add: parse_specs("--add-rule", &args.add_rule)?,
+        remove: parse_specs(holder, "--remove-rule", &args.remove_rule)?,
+        add: parse_specs(holder, "--add-rule", &args.add_rule)?,
     })
 }
 
@@ -192,12 +207,12 @@ pub fn roles_create(
     args: &RoleCreateArgs,
     output: OutputMode,
 ) -> anyhow::Result<()> {
-    let body = json!({
-        "name": args.name.trim(),
-        "description": args.description.as_deref().unwrap_or("").trim(),
-        "firewallRules": parse_specs("--rule", &args.rules)?,
-    });
-    let res = client.create_role(&body)?;
+    let res = create_role(
+        client,
+        args.name.trim(),
+        args.description.as_deref().unwrap_or("").trim(),
+        parse_specs(Holder::Role, "--rule", &args.rules)?,
+    )?;
     output.emit(&res, |res| {
         let data = data_object(res, "role")?;
         println!("Created role");
@@ -212,7 +227,10 @@ pub fn roles_edit(client: &Client, args: &RoleEditArgs, output: OutputMode) -> a
     let data = data_object(&res, "role")?;
     let current = current_rules(data)?;
 
-    let (rules, unmatched) = apply_rule_edits(current, &rule_edits(&args.rules)?);
+    let mut edits = rule_edits(Holder::Role, &args.rules)?;
+    resolve_self(&mut edits.remove, id);
+    resolve_self(&mut edits.add, id);
+    let (rules, unmatched) = apply_rule_edits(current, &edits);
     warn_unmatched(output, "--remove-rule", &args.rules.remove_rule, &unmatched);
     let stored_description = current_description(data)?;
     let description = args
@@ -248,48 +266,76 @@ pub fn roles_duplicate(
     let source_id = args.role_id.trim();
     let res = client.get_role(source_id)?;
     let data = data_object(&res, "role")?;
-    let current = current_rules(data)?;
+    let mut copied = current_rules(data)?.clone();
+    let from_source = |r: &Value| r["allowedRoleID"].as_str() == Some(source_id);
+    if args.retarget_self {
+        for rule in copied.iter_mut().filter(|r| from_source(r)) {
+            rule["allowedRoleID"] = json!(SELF_ROLE);
+        }
+    }
 
-    let (rules, unmatched) = apply_rule_edits(current, &rule_edits(&args.rules)?);
+    let (rules, unmatched) = apply_rule_edits(&copied, &rule_edits(Holder::Role, &args.rules)?);
     warn_unmatched(output, "--remove-rule", &args.rules.remove_rule, &unmatched);
     let description = match &args.description {
         Some(d) => d.trim(),
         None => current_description(data)?,
     };
-    let body = json!({
-        "name": args.name.trim(),
-        "description": description,
-        "firewallRules": rules,
-    });
+    let still_from_source = rules.iter().filter(|r| from_source(r)).count();
     let source = match data.get("name").and_then(Value::as_str) {
         Some(name) if !name.trim().is_empty() => {
             format!("{} ({source_id})", sanitize_for_display(name))
         }
         _ => source_id.to_string(),
     };
-    let created = client.create_role(&body)?;
+    let created = create_role(client, args.name.trim(), description, rules)?;
     output.emit(&created, |created| {
         let data = data_object(created, "role")?;
         println!("Created role, copied from {source}");
         print!("{}", render_role(data, &rule_role_names(client, data))?);
-        let self_rules = rules_from_role(&rules, source_id);
-        if self_rules > 0 {
+        if still_from_source > 0 {
             eprintln!(
-                "note: {self_rules} rule(s) still allow traffic from {source_id}, not from the \
-                 new role. Change them with `dn role edit` if hosts of the new role should \
-                 reach each other."
+                "note: {still_from_source} rule(s) still allow traffic from {source_id}, not from \
+                 the new role. Pass --retarget-self to point them at the new role instead."
             );
         }
         Ok(())
     })
 }
 
-/// How many rules allow traffic from the role `id`.
-fn rules_from_role(rules: &[Value], id: &str) -> usize {
-    rules
-        .iter()
-        .filter(|r| r["allowedRoleID"].as_str() == Some(id))
-        .count()
+/// Create a role whose rules may allow `from=self`. The new role's id isn't
+/// known until the API returns it, so such rules are left out of the create
+/// and added by a second write; until then the role allows less, never more.
+fn create_role(
+    client: &Client,
+    name: &str,
+    description: &str,
+    mut rules: Vec<Value>,
+) -> anyhow::Result<Value> {
+    let without_self: Vec<Value> = rules.iter().filter(|r| !allows_self(r)).cloned().collect();
+    let body = json!({
+        "name": name,
+        "description": description,
+        "firewallRules": without_self,
+    });
+    let created = client.create_role(&body)?;
+    if without_self.len() == rules.len() {
+        return Ok(created);
+    }
+    let id = data_object(&created, "role")?
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("unexpected response: created role has no id"))?
+        .to_string();
+    resolve_self(&mut rules, &id);
+    let body = json!({ "description": description, "firewallRules": rules });
+    client.update_role(&id, &body).map_err(|e| {
+        anyhow!(
+            "created role {} without its from=self rules, but adding them failed \
+             (retry with `dn role edit {} --add-rule ...`): {e}",
+            sanitize_for_display(&id),
+            sanitize_for_display(&id)
+        )
+    })
 }
 
 pub fn tags_create(
@@ -303,7 +349,7 @@ pub fn tags_create(
     if let Some(d) = &args.description {
         body.insert("description".into(), json!(d.trim()));
     }
-    let rules = parse_specs("--rule", &args.rules)?;
+    let rules = parse_specs(Holder::Tag, "--rule", &args.rules)?;
     if !rules.is_empty() {
         body.insert("firewallRules".into(), json!(rules));
     }
@@ -341,7 +387,7 @@ pub fn tags_edit(client: &Client, args: &TagEditArgs, output: OutputMode) -> any
     }
     if has_rule_edits(&args.rules) {
         let current = current_rules(data)?;
-        let (rules, unmatched) = apply_rule_edits(current, &rule_edits(&args.rules)?);
+        let (rules, unmatched) = apply_rule_edits(current, &rule_edits(Holder::Tag, &args.rules)?);
         warn_unmatched(output, "--remove-rule", &args.rules.remove_rule, &unmatched);
         if rules != *current {
             body.insert("firewallRules".into(), json!(rules));
