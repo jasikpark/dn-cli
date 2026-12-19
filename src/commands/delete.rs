@@ -38,11 +38,11 @@ pub fn delete_confirmation(
 ) -> DeleteConfirmation {
     match (yes, output, stdin_is_tty) {
         (true, OutputMode::Json, _) => DeleteConfirmation::Skip,
-        (true, OutputMode::Human, _) => DeleteConfirmation::Announce,
-        (false, OutputMode::Json, _) | (false, OutputMode::Human, false) => {
+        (true, OutputMode::Human | OutputMode::Plain, _) => DeleteConfirmation::Announce,
+        (false, OutputMode::Json, _) | (false, OutputMode::Human | OutputMode::Plain, false) => {
             DeleteConfirmation::Refuse
         }
-        (false, OutputMode::Human, true) => DeleteConfirmation::Prompt,
+        (false, OutputMode::Human | OutputMode::Plain, true) => DeleteConfirmation::Prompt,
     }
 }
 
@@ -96,7 +96,7 @@ pub fn confirm_and_delete(
 
     match output {
         OutputMode::Json => print_json(&delete_json_payload(target.json_key, target.id)),
-        OutputMode::Human => {
+        OutputMode::Human | OutputMode::Plain => {
             println!(
                 "Deleted {}.",
                 label(target.kind, &sanitize_for_display(target.id), &name)
@@ -216,11 +216,13 @@ mod tests {
                 DeleteConfirmation::Skip,
                 "--yes --json, tty={tty}"
             );
-            assert_eq!(
-                delete_confirmation(true, OutputMode::Human, tty),
-                DeleteConfirmation::Announce,
-                "--yes, tty={tty}"
-            );
+            for mode in [OutputMode::Human, OutputMode::Plain] {
+                assert_eq!(
+                    delete_confirmation(true, mode, tty),
+                    DeleteConfirmation::Announce,
+                    "--yes {mode:?}, tty={tty}"
+                );
+            }
         }
     }
 
@@ -231,19 +233,25 @@ mod tests {
             delete_confirmation(false, OutputMode::Json, true),
             DeleteConfirmation::Refuse
         );
-        // Piped stdin, human output: still nobody to ask.
-        assert_eq!(
-            delete_confirmation(false, OutputMode::Human, false),
-            DeleteConfirmation::Refuse
-        );
+        // Piped stdin, human or plain output: still nobody to ask.
+        for mode in [OutputMode::Human, OutputMode::Plain] {
+            assert_eq!(
+                delete_confirmation(false, mode, false),
+                DeleteConfirmation::Refuse,
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
     fn delete_confirmation_prompts_an_interactive_human() {
-        assert_eq!(
-            delete_confirmation(false, OutputMode::Human, true),
-            DeleteConfirmation::Prompt
-        );
+        for mode in [OutputMode::Human, OutputMode::Plain] {
+            assert_eq!(
+                delete_confirmation(false, mode, true),
+                DeleteConfirmation::Prompt,
+                "{mode:?}"
+            );
+        }
     }
 
     use std::cell::Cell;

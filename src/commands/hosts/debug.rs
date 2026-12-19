@@ -14,9 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::api::{ApiError, Client};
 use crate::cli::HostDebugCommand;
 use crate::error::TimedOut;
-use crate::output::{
-    OutputMode, joined_field, render_details, render_table, sanitize_for_display, str_field,
-};
+use crate::output::{OutputMode, joined_field, sanitize_for_display, str_field};
 
 /// Extra time the stream gets past `--duration`, for the request to reach
 /// the host and the last lines to come back.
@@ -78,7 +76,7 @@ pub fn hosts_debug(
         .map_err(explain_unreachable)?;
     output.emit(&res, |res| {
         let data = res.get("data").unwrap_or(&Value::Null);
-        print!("{}", render(command, data));
+        print!("{}", render(command, data, output));
         Ok(())
     })
 }
@@ -110,7 +108,7 @@ fn answer<'a>(data: &'a Value, key: &str) -> &'a Value {
 
 /// The human view of one answer. A shape the renderer doesn't know falls back
 /// to the JSON, so a newer dnclient never makes the command useless.
-fn render(command: &HostDebugCommand, data: &Value) -> String {
+fn render(command: &HostDebugCommand, data: &Value, output: OutputMode) -> String {
     let rendered = match command {
         // A host answers `null` for a peer it has no tunnel to.
         HostDebugCommand::Cert(a) => match answer(data, "cert") {
@@ -118,17 +116,17 @@ fn render(command: &HostDebugCommand, data: &Value) -> String {
                 "{} has no tunnel to {}, so it holds no certificate for it.\n",
                 a.host_id, a.target
             )),
-            cert @ Value::Object(_) => Some(render_cert(cert)),
+            cert @ Value::Object(_) => Some(render_cert(cert, output)),
             _ => None,
         },
         HostDebugCommand::Tunnel(a) => match answer(data, "host") {
             Value::Null => Some(format!("{} has no tunnel to {}.\n", a.host_id, a.target)),
-            tunnel @ Value::Object(_) => Some(render_tunnel(tunnel)),
+            tunnel @ Value::Object(_) => Some(render_tunnel(tunnel, output)),
             _ => None,
         },
         // A lighthouse with nothing cached answers `null`, not `{}`.
         HostDebugCommand::Lighthouse(_) => match answer(data, "cache") {
-            map @ (Value::Null | Value::Object(_)) => Some(render_lighthouse(map)),
+            map @ (Value::Null | Value::Object(_)) => Some(render_lighthouse(map, output)),
             _ => None,
         },
         // The spec's example answers "Created"; dnclient 0.9.10 answers `{}`.
@@ -159,7 +157,7 @@ fn render(command: &HostDebugCommand, data: &Value) -> String {
 /// A Nebula certificate as dnclient prints it. Version 1 lists `ips` and
 /// `subnets`; version 2 (dnclient 0.9.10 and later) calls them `networks` and
 /// `unsafeNetworks`, so either spelling is read.
-fn render_cert(cert: &Value) -> String {
+fn render_cert(cert: &Value, output: OutputMode) -> String {
     let d = cert.get("details").unwrap_or(&Value::Null);
     let either = |v1: &str, v2: &str| {
         let shown = joined_field(d, v1);
@@ -169,7 +167,7 @@ fn render_cert(cert: &Value) -> String {
             shown
         }
     };
-    render_details(&[
+    output.render_details(&[
         ("Name", str_field(d, "name").to_string()),
         ("Networks", either("ips", "networks")),
         ("Unsafe networks", either("subnets", "unsafeNetworks")),
@@ -187,10 +185,10 @@ fn render_cert(cert: &Value) -> String {
     ])
 }
 
-fn render_tunnel(t: &Value) -> String {
+fn render_tunnel(t: &Value, output: OutputMode) -> String {
     let cert = t.get("cert").unwrap_or(&Value::Null);
     let peer = str_field(cert.get("details").unwrap_or(&Value::Null), "name");
-    render_details(&[
+    output.render_details(&[
         ("Peer", peer.to_string()),
         ("Nebula IP", nebula_ips(t)),
         ("Using", addr(t.get("currentRemote"))),
@@ -216,7 +214,7 @@ fn nebula_ips(t: &Value) -> String {
 
 /// One row per VPN IP in the lighthouse's map, with where its addresses came
 /// from: `reported` by the host itself, or `learned` by the lighthouse.
-fn render_lighthouse(map: &Value) -> String {
+fn render_lighthouse(map: &Value, output: OutputMode) -> String {
     let entries = map.as_object().filter(|e| !e.is_empty());
     let Some(entries) = entries else {
         return "The lighthouse knows no hosts yet. Run it again: each call also asks for an update.\n"
@@ -238,7 +236,7 @@ fn render_lighthouse(map: &Value) -> String {
             ]
         })
         .collect();
-    render_table(&["NEBULA IP", "SOURCE", "ADDRESSES", "RELAYS"], &rows)
+    output.render_table(&["NEBULA IP", "SOURCE", "ADDRESSES", "RELAYS"], &rows)
 }
 
 fn addr(v: Option<&Value>) -> String {
@@ -403,7 +401,7 @@ fn write_entry(
         // Re-serialized rather than echoed, so `--json` stays one object per
         // line however the host spaced it.
         OutputMode::Json => writeln!(out, "{}", serde_json::to_string(entry)?),
-        OutputMode::Human => writeln!(out, "{}", render_log(entry)),
+        OutputMode::Human | OutputMode::Plain => writeln!(out, "{}", render_log(entry)),
     }
 }
 
@@ -412,7 +410,7 @@ fn write_entry(
 fn write_raw(text: &str, out: &mut impl Write, output: OutputMode) -> io::Result<()> {
     match output {
         OutputMode::Json => writeln!(out, "{}", json!({ "raw": text })),
-        OutputMode::Human => writeln!(out, "{}", sanitize_for_display(text)),
+        OutputMode::Human | OutputMode::Plain => writeln!(out, "{}", sanitize_for_display(text)),
     }
 }
 
@@ -689,7 +687,7 @@ mod tests {
             "10.128.42.11": {"reported": [{"ip": "162.194.213.135", "port": 52148}], "relay": []},
             "10.255.89.11": {"learned": [{"ip": "162.194.213.8", "port": 52148}], "relay": []}
         });
-        let out = render_lighthouse(&lighthouse);
+        let out = render_lighthouse(&lighthouse, OutputMode::Plain);
         assert!(
             out.contains("10.128.42.11  reported  162.194.213.135:52148"),
             "{out}"

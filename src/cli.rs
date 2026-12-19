@@ -27,6 +27,9 @@ pub struct Cli {
     /// Output machine-readable JSON (including errors) instead of human tables
     #[arg(long, global = true, help_heading = GLOBAL_OPTIONS)]
     pub json: bool,
+    /// Output unwrapped, one-record-per-line tables and details for scripts
+    #[arg(long, global = true, conflicts_with = "json", help_heading = GLOBAL_OPTIONS)]
+    pub plain: bool,
     /// Profile to run as (see `dn auth list`); defaults to `DN_PROFILE`, then
     /// the default profile
     #[arg(long, global = true, value_name = "NAME", help_heading = GLOBAL_OPTIONS)]
@@ -36,9 +39,9 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// The output mode `--json` selected.
+    /// The output mode `--json` and `--plain` selected.
     pub fn output_mode(&self) -> OutputMode {
-        OutputMode::from_flag(self.json)
+        OutputMode::from_flags(self.json, self.plain)
     }
 }
 
@@ -1683,6 +1686,30 @@ mod tests {
             ])
             .err()
             .map(|e| e.kind()),
+            Some(clap::error::ErrorKind::ArgumentConflict)
+        );
+    }
+
+    #[test]
+    fn plain_flag_is_global_and_conflicts_with_json() {
+        assert_eq!(
+            Cli::try_parse_from(["dn", "host", "list"])
+                .unwrap()
+                .output_mode(),
+            OutputMode::Human
+        );
+        for argv in [
+            ["dn", "--plain", "host", "list"],
+            ["dn", "host", "list", "--plain"],
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            assert!(cli.plain, "{argv:?}");
+            assert_eq!(cli.output_mode(), OutputMode::Plain, "{argv:?}");
+        }
+        assert_eq!(
+            Cli::try_parse_from(["dn", "host", "list", "--json", "--plain"])
+                .err()
+                .map(|e| e.kind()),
             Some(clap::error::ErrorKind::ArgumentConflict)
         );
     }

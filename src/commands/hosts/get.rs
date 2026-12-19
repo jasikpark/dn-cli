@@ -3,9 +3,7 @@ use serde_json::Value;
 use crate::api::Client;
 use crate::cli::HostGetArgs;
 use crate::ids::validate_id;
-use crate::output::{
-    OutputMode, data_object, joined_field, render_details, sanitize_for_display, str_field,
-};
+use crate::output::{OutputMode, data_object, joined_field, sanitize_for_display, str_field};
 
 /// Show one host. `--json` prints the response as-is; the human view resolves
 /// the role id to its name.
@@ -21,7 +19,7 @@ pub fn hosts_get(client: &Client, args: &HostGetArgs, output: OutputMode) -> any
         let role_name = role
             .filter(|id| validate_id("role", id).is_ok())
             .and_then(|id| role_name(client, id));
-        print!("{}", render_host(data, role_name.as_deref()));
+        print!("{}", render_host(data, role_name.as_deref(), output));
         Ok(())
     })
 }
@@ -51,7 +49,7 @@ fn ephemeral_text(data: &Value) -> String {
 
 /// The human view of a v2 host: its name, then one aligned `label: value`
 /// line per field that has a value.
-fn render_host(data: &Value, role_name: Option<&str>) -> String {
+fn render_host(data: &Value, role_name: Option<&str>, output: OutputMode) -> String {
     let id = str_field(data, "id");
     let name = sanitize_for_display(str_field(data, "name"));
     let mut out = match name.trim() {
@@ -100,7 +98,7 @@ fn render_host(data: &Value, role_name: Option<&str>) -> String {
         };
     }
 
-    out.push_str(&render_details(&[
+    out.push_str(&output.render_details(&[
         ("ID", id.to_string()),
         ("Type", kind.to_string()),
         ("Network", str_field(data, "networkID").to_string()),
@@ -156,7 +154,7 @@ mod tests {
             }
         });
         assert_eq!(
-            render_host(&data, Some("Lighthouses")),
+            render_host(&data, Some("Lighthouses"), OutputMode::Plain),
             "lh-1\n\
              ID:                host-2NEVKKDUYRV67A5XIGFW44FH2I\n\
              Type:              lighthouse\n\
@@ -182,7 +180,7 @@ mod tests {
             "configOverrides": [{"key": "a", "value": 1}],
             "metadata": {"lastSeenAt": null, "platform": null, "version": null}
         });
-        let out = render_host(&data, None);
+        let out = render_host(&data, None, OutputMode::Plain);
         assert!(
             out.starts_with("host-2NEVKKDUYRV67A5XIGFW44FH2I\n"),
             "{out}"
@@ -197,12 +195,18 @@ mod tests {
     #[test]
     fn render_host_shows_an_update_without_platform_or_version() {
         let data = json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "web", "metadata": {"updateAvailable": true}});
-        assert!(render_host(&data, None).contains("Client:  update available\n"));
+        assert!(
+            render_host(&data, None, OutputMode::Plain).contains("Client:  update available\n")
+        );
     }
 
     #[test]
     fn render_host_sanitizes_an_id_used_as_the_title() {
-        let out = render_host(&json!({"id": "host-\u{1b}]0;x\u{7}", "name": ""}), None);
+        let out = render_host(
+            &json!({"id": "host-\u{1b}]0;x\u{7}", "name": ""}),
+            None,
+            OutputMode::Plain,
+        );
         assert!(out.starts_with("host- ]0;x \n"), "{out:?}");
         assert!(!out.contains('\u{1b}'), "{out:?}");
     }
@@ -210,16 +214,16 @@ mod tests {
     #[test]
     fn render_host_shows_ephemeral_only_when_set() {
         let data = json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "ci-runner-1", "ephemeral": true});
-        assert!(render_host(&data, None).contains("Ephemeral:  yes\n"));
+        assert!(render_host(&data, None, OutputMode::Plain).contains("Ephemeral:  yes\n"));
         let data =
             json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "web", "ephemeral": false});
-        assert!(!render_host(&data, None).contains("Ephemeral:"));
+        assert!(!render_host(&data, None, OutputMode::Plain).contains("Ephemeral:"));
     }
 
     #[test]
     fn render_host_falls_back_to_the_role_id() {
         let data = json!({"id": "host-FBNRAHQYQLWXWMCY7L4XP46ZXI", "name": "  web  ", "roleID": "role-4A2TRFEEBUMSGYTBSZRNVWJUQE"});
-        let out = render_host(&data, None);
+        let out = render_host(&data, None, OutputMode::Plain);
         assert!(out.starts_with("web\n"), "{out:?}");
         assert!(
             out.contains("Role:  role-4A2TRFEEBUMSGYTBSZRNVWJUQE\n"),

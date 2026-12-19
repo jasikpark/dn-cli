@@ -58,7 +58,7 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(err) => report_usage_error(
             err,
-            OutputMode::from_flag(json_requested(std::env::args_os())),
+            OutputMode::from_flags(json_requested(std::env::args_os()), false),
         ),
     };
     match run(&cli) {
@@ -181,10 +181,11 @@ fn preflight(cli: &Cli) -> anyhow::Result<()> {
                 (None, OutputMode::Json, true) if args.key_stdin => bail!(KEY_STDIN_NEEDS_PIPE),
                 (None, _, _) if args.key_stdin => {}
                 // Nobody to prompt for the key.
-                (None, OutputMode::Json, _) | (None, OutputMode::Human, false) => {
+                (None, OutputMode::Json, _)
+                | (None, OutputMode::Human | OutputMode::Plain, false) => {
                     bail!(LOGIN_NEEDS_KEY)
                 }
-                (None, OutputMode::Human, true) => {}
+                (None, OutputMode::Human | OutputMode::Plain, true) => {}
             }
         }
         _ => {}
@@ -276,12 +277,12 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The API client for this call. In human mode, a stderr note says when the
-/// call isn't going to the production API, so staging or mock data is never
-/// mistaken for the real thing.
+/// The API client for this call. In human or plain mode, a stderr note says
+/// when the call isn't going to the production API, so staging or mock data is
+/// never mistaken for the real thing.
 fn api_client(cli: &Cli) -> anyhow::Result<Client> {
     let config = Config::load(cli.profile.as_deref())?;
-    if cli.output_mode() == OutputMode::Human
+    if cli.output_mode() != OutputMode::Json
         && let Some(note) = config.non_default_url_note()
     {
         eprintln!("{note}");

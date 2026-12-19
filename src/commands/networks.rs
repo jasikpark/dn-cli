@@ -5,8 +5,7 @@ use crate::cli::{NetworkDeleteArgs, NetworkGetArgs, PageArgs};
 use crate::commands::delete::{DeleteTarget, Described, confirm_and_delete, host_count_detail};
 use crate::ids::validate_id;
 use crate::output::{
-    OutputMode, count_field, data_object, joined_field, print_list, render_details,
-    sanitize_for_display, str_field,
+    OutputMode, count_field, data_object, joined_field, print_list, sanitize_for_display, str_field,
 };
 
 pub fn networks_list(client: &Client, page: &PageArgs, output: OutputMode) -> anyhow::Result<()> {
@@ -39,14 +38,14 @@ pub fn networks_get(
     validate_id("network", id)?;
     let res = client.get_network(id)?;
     output.emit(&res, |res| {
-        print!("{}", render_network(data_object(res, "network")?));
+        print!("{}", render_network(data_object(res, "network")?, output));
         Ok(())
     })
 }
 
 /// The human view of a v2 network: its name, then the `network list` columns
 /// as aligned `label: value` lines, plus the signing CA and creation time.
-fn render_network(data: &Value) -> String {
+fn render_network(data: &Value, output: OutputMode) -> String {
     let [
         id,
         name,
@@ -62,7 +61,7 @@ fn render_network(data: &Value) -> String {
         "" => format!("{}\n", sanitize_for_display(&id)),
         shown => format!("{shown}\n"),
     };
-    out.push_str(&render_details(&[
+    out.push_str(&output.render_details(&[
         ("Description", description),
         ("ID", id),
         ("CIDRs", cidrs),
@@ -191,7 +190,7 @@ mod tests {
             "createdAt": "2023-02-14T20:34:59Z"
         });
         assert_eq!(
-            render_network(&data),
+            render_network(&data, OutputMode::Plain),
             "office\n\
              Description:            main site\n\
              ID:                     network-Z2B7RBHWBP3VSDAPEWFWKMOMZU\n\
@@ -208,14 +207,16 @@ mod tests {
 
     #[test]
     fn render_network_sanitizes_an_id_used_as_the_title() {
-        let out = render_network(&json!({"id": "network-\u{1b}[31m"}));
+        let out = render_network(&json!({"id": "network-\u{1b}[31m"}), OutputMode::Plain);
         assert!(out.starts_with("network- [31m\n"), "{out:?}");
     }
 
     #[test]
     fn render_network_titles_a_nameless_network_by_id() {
-        let out =
-            render_network(&json!({"id": "network-Z2B7RBHWBP3VSDAPEWFWKMOMZU", "hostCount": 0}));
+        let out = render_network(
+            &json!({"id": "network-Z2B7RBHWBP3VSDAPEWFWKMOMZU", "hostCount": 0}),
+            OutputMode::Plain,
+        );
         assert_eq!(
             out,
             "network-Z2B7RBHWBP3VSDAPEWFWKMOMZU\nID:     network-Z2B7RBHWBP3VSDAPEWFWKMOMZU\nHosts:  0\n"
