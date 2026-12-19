@@ -8,7 +8,7 @@ use crate::cli::{PageArgs, RoleDeleteArgs, RoleGetArgs, TagDeleteArgs, TagGetArg
 use crate::commands::delete::{DeleteTarget, Described, confirm_and_delete, host_count_detail};
 use crate::ids::validate_id;
 use crate::output::{
-    OutputMode, count_field, data_object, print_list, render_table, sanitize_for_display, str_field,
+    OutputMode, count_field, data_object, print_list, sanitize_for_display, str_field,
 };
 
 pub fn roles_list(client: &Client, page: &PageArgs, output: OutputMode) -> anyhow::Result<()> {
@@ -64,7 +64,13 @@ pub fn tags_list(client: &Client, page: &PageArgs, output: OutputMode) -> anyhow
 pub fn roles_get(client: &Client, args: &RoleGetArgs, output: OutputMode) -> anyhow::Result<()> {
     let id = args.role_id.trim();
     validate_id("role", id)?;
-    print_rule_holder(client, &client.get_role(id)?, output, "role", render_role)
+    print_rule_holder(
+        client,
+        &client.get_role(id)?,
+        output,
+        "role",
+        |data, names| render_role(data, names, output),
+    )
 }
 
 pub fn tags_get(client: &Client, args: &TagGetArgs, output: OutputMode) -> anyhow::Result<()> {
@@ -74,7 +80,7 @@ pub fn tags_get(client: &Client, args: &TagGetArgs, output: OutputMode) -> anyho
         &client.get_tag(name)?,
         output,
         "tag",
-        |data, names| render_tag(data, name, names),
+        |data, names| render_tag(data, name, names, output),
     )
 }
 
@@ -200,6 +206,7 @@ fn role_names_by_id(res: &Value) -> HashMap<String, String> {
 pub(crate) fn render_role(
     data: &Value,
     role_names: &HashMap<String, String>,
+    output: OutputMode,
 ) -> anyhow::Result<String> {
     let rules = checked_firewall_rules(data)?;
 
@@ -217,6 +224,7 @@ pub(crate) fn render_role(
         role_names,
         "role",
         "this role allows no inbound traffic. Rules on a host's tags can still allow some.",
+        output,
     );
     Ok(out)
 }
@@ -228,6 +236,7 @@ pub(crate) fn render_tag(
     data: &Value,
     requested: &str,
     role_names: &HashMap<String, String>,
+    output: OutputMode,
 ) -> anyhow::Result<String> {
     let rules = checked_firewall_rules(data)?;
 
@@ -254,6 +263,7 @@ pub(crate) fn render_tag(
         role_names,
         "tag",
         "this tag adds no inbound traffic. The host's role and other tags still apply.",
+        output,
     );
     Ok(out)
 }
@@ -270,6 +280,7 @@ fn push_rules(
     role_names: &HashMap<String, String>,
     holder: &str,
     none: &str,
+    output: OutputMode,
 ) {
     if let Some(count) = data["firewallRulesCount"].as_u64()
         && count != rules.len() as u64
@@ -302,7 +313,7 @@ fn push_rules(
         .map(|r| firewall_rule_row(r, role_names))
         .collect();
     out.push('\n');
-    out.push_str(&render_table(
+    out.push_str(&output.render_table(
         &["ALLOWED HOSTS", "PROTOCOL", "PORTS", "DESCRIPTION"],
         &rows,
     ));
@@ -573,7 +584,7 @@ mod tests {
             "id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "Servers", "description": "", "hostCount": 2,
             "firewallRules": [rule(None, &[], "ANY", None), rule(None, &[], "TCP", Some((22, 22)))],
         });
-        let out = render_role(&data, &HashMap::new()).unwrap();
+        let out = render_role(&data, &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             out.starts_with("Servers (role-6TZVMAEXCQB4WXWTY5XY6HG7DI)\nHosts: 2\n"),
             "{out}"
@@ -592,7 +603,7 @@ mod tests {
             "id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "Servers",
             "firewallRules": [rule(None, &["team:ops"], "ANY", None)],
         });
-        let out = render_role(&data, &HashMap::new()).unwrap();
+        let out = render_role(&data, &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(!out.contains("Warning"), "{out}");
     }
 
@@ -600,7 +611,7 @@ mod tests {
     fn render_role_reports_deny_all_only_for_explicit_empty_rules() {
         let empty =
             json!({"id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "", "firewallRules": []});
-        let out = render_role(&empty, &HashMap::new()).unwrap();
+        let out = render_role(&empty, &HashMap::new(), OutputMode::Plain).unwrap();
         assert_eq!(
             out,
             "role-6TZVMAEXCQB4WXWTY5XY6HG7DI\n\nNo firewall rules: this role allows no inbound traffic. \
@@ -610,7 +621,10 @@ mod tests {
             json!({"id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI"}),
             json!({"id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "firewallRules": null}),
         ] {
-            assert!(render_role(&bad, &HashMap::new()).is_err(), "{bad}");
+            assert!(
+                render_role(&bad, &HashMap::new(), OutputMode::Plain).is_err(),
+                "{bad}"
+            );
         }
     }
 
@@ -633,7 +647,9 @@ mod tests {
         ];
         for bad in bad_rules {
             let data = json!({"id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "A", "firewallRules": [bad]});
-            let err = render_role(&data, &HashMap::new()).unwrap_err().to_string();
+            let err = render_role(&data, &HashMap::new(), OutputMode::Plain)
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("firewall rule 0"), "{bad}: {err}");
         }
     }
@@ -682,7 +698,7 @@ mod tests {
         let data = json!({
             "id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "A", "firewallRules": [rule(None, &[], "ANY", None)],
         });
-        let out = render_role(&data, &HashMap::new()).unwrap();
+        let out = render_role(&data, &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             out.contains("every host with this role accepts all inbound traffic"),
             "{out}"
@@ -695,7 +711,7 @@ mod tests {
         let data = json!({
             "id": "role-6TZVMAEXCQB4WXWTY5XY6HG7DI", "name": "A", "description": "\u{7}\u{1b}", "firewallRules": []
         });
-        let out = render_role(&data, &HashMap::new()).unwrap();
+        let out = render_role(&data, &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             out.starts_with("A (role-6TZVMAEXCQB4WXWTY5XY6HG7DI)\n\nNo firewall rules"),
             "{out:?}"
@@ -734,7 +750,7 @@ mod tests {
             "role-4422IV4X6SJS6PO5PWQUEOLXAE".to_string(),
             "Admins".to_string(),
         )]);
-        let out = render_tag(&tag, "env:prod", &names).unwrap();
+        let out = render_tag(&tag, "env:prod", &names, OutputMode::Plain).unwrap();
         assert!(
             out.starts_with("env:prod\nProduction hosts\nHosts: 3\nPriority: 6\n\n"),
             "{out}"
@@ -748,11 +764,19 @@ mod tests {
     fn render_tag_empty_rules_defers_to_role_and_rejects_missing_rules() {
         let empty = json!({"name": "env:dev", "firewallRules": []});
         assert_eq!(
-            render_tag(&empty, "env:dev", &HashMap::new()).unwrap(),
+            render_tag(&empty, "env:dev", &HashMap::new(), OutputMode::Plain).unwrap(),
             "env:dev\n\nNo firewall rules: this tag adds no inbound traffic. \
              The host's role and other tags still apply.\n"
         );
-        assert!(render_tag(&json!({"name": "env:dev"}), "env:dev", &HashMap::new()).is_err());
+        assert!(
+            render_tag(
+                &json!({"name": "env:dev"}),
+                "env:dev",
+                &HashMap::new(),
+                OutputMode::Plain
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -761,7 +785,7 @@ mod tests {
             json!({"firewallRules": []}),
             json!({"name": "\u{7}", "firewallRules": []}),
         ] {
-            let out = render_tag(&data, "env:dev", &HashMap::new()).unwrap();
+            let out = render_tag(&data, "env:dev", &HashMap::new(), OutputMode::Plain).unwrap();
             assert!(out.starts_with("env:dev\n"), "{out}");
         }
     }
@@ -769,33 +793,33 @@ mod tests {
     #[test]
     fn render_tag_flags_a_name_other_than_the_one_requested() {
         let tag = json!({"name": "env:other", "firewallRules": []});
-        let out = render_tag(&tag, "env:prod", &HashMap::new()).unwrap();
+        let out = render_tag(&tag, "env:prod", &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             out.starts_with("env:other\nWarning: asked for \"env:prod\""),
             "{out}"
         );
         let same = json!({"name": "env:prod", "firewallRules": []});
-        let out = render_tag(&same, "env:prod", &HashMap::new()).unwrap();
+        let out = render_tag(&same, "env:prod", &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(!out.contains("Warning"), "{out}");
     }
 
     #[test]
     fn render_tag_flags_a_rules_count_mismatch() {
         let tag = json!({"name": "env:prod", "firewallRulesCount": 2, "firewallRules": []});
-        let out = render_tag(&tag, "env:prod", &HashMap::new()).unwrap();
+        let out = render_tag(&tag, "env:prod", &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(out.contains("counts 2 firewall rules but lists 0"), "{out}");
         let tag = json!({
             "name": "env:prod", "firewallRulesCount": 1,
             "firewallRules": [rule(None, &[], "ICMP", None)],
         });
-        let out = render_tag(&tag, "env:prod", &HashMap::new()).unwrap();
+        let out = render_tag(&tag, "env:prod", &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(!out.contains("Warning"), "{out}");
     }
 
     #[test]
     fn render_tag_warns_on_a_lone_allow_everything_rule() {
         let tag = json!({"name": "env:prod", "firewallRules": [rule(None, &[], "ANY", None)]});
-        let out = render_tag(&tag, "env:prod", &HashMap::new()).unwrap();
+        let out = render_tag(&tag, "env:prod", &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             out.contains("every host with this tag accepts all inbound traffic"),
             "{out}"

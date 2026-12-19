@@ -9,10 +9,11 @@ authority on every field `dn` prints or sends.
 Networking neither endorses nor supports it; report problems in this
 repository's issues.
 
-Designed to be driven two ways:
+Designed to be driven interactively or from scripts and agents:
 
-- **Interactively** by a human (tables; confirmations on destructive actions)
-- **Non-interactively** by an agent or script (`--json`, explicit flags, no prompts)
+- **Interactively** by a human (tables that adapt to narrow terminals; confirmations on destructive actions)
+- **Line-oriented scripts** (`--plain`, or piped stdout: unwrapped, one record per line)
+- **Agents and structured scripts** (`--json`, explicit flags, no prompts)
 
 ## Install
 

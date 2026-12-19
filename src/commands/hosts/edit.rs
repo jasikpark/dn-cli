@@ -90,7 +90,7 @@ pub fn hosts_edit(client: &Client, args: &HostEditArgs, output: OutputMode) -> a
         .ok_or_else(|| anyhow!("host response missing 'data'"))?;
 
     let (body, missing_tags) = build_edit_body(data, args)?;
-    if output == OutputMode::Human {
+    if matches!(output, OutputMode::Human | OutputMode::Plain) {
         for tag in &missing_tags {
             eprintln!(
                 "warning: tag \"{}\" was not present on the host",
@@ -102,7 +102,7 @@ pub fn hosts_edit(client: &Client, args: &HostEditArgs, output: OutputMode) -> a
     // A no-op edit still echoes the host under `--json`, so a script sees the
     // same shape either way; a human just hears nothing happened.
     let updated = match (body == *data, output) {
-        (true, OutputMode::Human) => {
+        (true, OutputMode::Human | OutputMode::Plain) => {
             eprintln!("nothing changed — skipping update");
             return Ok(());
         }

@@ -19,8 +19,7 @@ use crate::cli::{PageArgs, RouteCreateArgs, RouteDeleteArgs, RouteEditArgs, Rout
 use crate::commands::delete::{DeleteTarget, Described, confirm_and_delete};
 use crate::ids::validate_id;
 use crate::output::{
-    OutputMode, count_field, data_object, print_list, render_details, render_table,
-    sanitize_for_display, str_field,
+    OutputMode, count_field, data_object, print_list, sanitize_for_display, str_field,
 };
 
 const MAX_ROUTE_NAME_CHARS: usize = 50;
@@ -249,7 +248,10 @@ pub fn routes_create(
     output.emit(&res, |res| {
         let data = data_object(res, "route")?;
         println!("Created route");
-        print!("{}", render_route(data, &rule_role_names(client, data))?);
+        print!(
+            "{}",
+            render_route(data, &rule_role_names(client, data), output)?
+        );
         Ok(())
     })
 }
@@ -301,7 +303,9 @@ pub fn routes_edit(
         current_entries.clone()
     };
     for gone in args.remove_cidr.iter().map(|c| c.trim()) {
-        if entries.shift_remove(gone).is_none() && output == OutputMode::Human {
+        if entries.shift_remove(gone).is_none()
+            && matches!(output, OutputMode::Human | OutputMode::Plain)
+        {
             eprintln!("warning: the route does not carry CIDR \"{gone}\"");
         }
     }
@@ -353,7 +357,7 @@ pub fn routes_edit(
     });
 
     let updated = match (unchanged, output) {
-        (true, OutputMode::Human) => {
+        (true, OutputMode::Human | OutputMode::Plain) => {
             eprintln!("nothing changed — skipping update");
             return Ok(());
         }
@@ -363,7 +367,10 @@ pub fn routes_edit(
     output.emit(&updated, |updated| {
         let data = data_object(updated, "route")?;
         println!("Updated route");
-        print!("{}", render_route(data, &rule_role_names(client, data))?);
+        print!(
+            "{}",
+            render_route(data, &rule_role_names(client, data), output)?
+        );
         Ok(())
     })
 }
@@ -429,7 +436,7 @@ pub fn routes_get(client: &Client, args: &RouteGetArgs, output: OutputMode) -> a
         &client.get_route(id)?,
         output,
         "route",
-        render_route,
+        |data, names| render_route(data, names, output),
     )
 }
 
@@ -454,7 +461,11 @@ fn routable_cidrs(data: &Value) -> Vec<String> {
 /// rules its router accepts on each local range, laid out like a role's
 /// rules with a LOCAL CIDR column in front. The same strictness applies:
 /// a rule this code can't read is an error, not a wider rule.
-fn render_route(data: &Value, role_names: &HashMap<String, String>) -> anyhow::Result<String> {
+fn render_route(
+    data: &Value,
+    role_names: &HashMap<String, String>,
+    output: OutputMode,
+) -> anyhow::Result<String> {
     let rules = checked_route_firewall_rules(data)?;
 
     let id = sanitize_for_display(str_field(data, "id"));
@@ -462,7 +473,7 @@ fn render_route(data: &Value, role_names: &HashMap<String, String>) -> anyhow::R
         name if name.trim().is_empty() => format!("{id}\n"),
         name => format!("{name} ({id})\n"),
     };
-    out.push_str(&render_details(&[
+    out.push_str(&output.render_details(&[
         ("Description", str_field(data, "description").to_string()),
         ("ID", id),
         (
@@ -503,7 +514,7 @@ fn render_route(data: &Value, role_names: &HashMap<String, String>) -> anyhow::R
         })
         .collect();
     out.push('\n');
-    out.push_str(&render_table(
+    out.push_str(&output.render_table(
         &[
             "LOCAL CIDR",
             "ALLOWED HOSTS",
@@ -768,7 +779,7 @@ mod tests {
             "role-TBY4VAJYZPCHTUL7AEEJSBZA6I".to_string(),
             "Admins".to_string(),
         )]);
-        let shown = render_route(&data, &names).unwrap();
+        let shown = render_route(&data, &names, OutputMode::Plain).unwrap();
         assert!(
             shown.starts_with("Office LAN (route-WWEWSRIBWD77UALE2F3BIOXCFM)\n"),
             "{shown}"
@@ -790,7 +801,7 @@ mod tests {
     fn render_route_without_a_router_or_rules_says_so() {
         let data = json!({"id": "route-WWEWSRIBWD77UALE2F3BIOXCFM", "name": "", "description": "", "routerHostID": null,
             "routableCIDRs": {}, "firewallRules": []});
-        let shown = render_route(&data, &HashMap::new()).unwrap();
+        let shown = render_route(&data, &HashMap::new(), OutputMode::Plain).unwrap();
         assert!(
             shown.starts_with("route-WWEWSRIBWD77UALE2F3BIOXCFM\n"),
             "{shown}"
@@ -809,14 +820,23 @@ mod tests {
             }
             json!({"id": "route-WWEWSRIBWD77UALE2F3BIOXCFM", "firewallRules": [r]})
         };
-        assert!(render_route(&rule(json!("10.0.0.0/8")), &HashMap::new()).is_ok());
+        assert!(
+            render_route(
+                &rule(json!("10.0.0.0/8")),
+                &HashMap::new(),
+                OutputMode::Plain
+            )
+            .is_ok()
+        );
         for bad in [
             json!({"id": "route-WWEWSRIBWD77UALE2F3BIOXCFM", "firewallRules": [{"protocol": "FOO"}]}),
             rule(json!(null)),
             rule(json!("")),
             rule(json!(7)),
         ] {
-            let err = render_route(&bad, &HashMap::new()).unwrap_err().to_string();
+            let err = render_route(&bad, &HashMap::new(), OutputMode::Plain)
+                .unwrap_err()
+                .to_string();
             assert!(
                 err.contains("unexpected response: firewall rule 0"),
                 "{err}"

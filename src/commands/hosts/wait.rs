@@ -9,9 +9,7 @@ use crate::api::{ApiError, Client, is_rate_limited_past_deadline, is_timeout};
 use crate::cli::HostWaitArgs;
 use crate::error::TimedOut;
 use crate::ids::validate_id;
-use crate::output::{
-    OutputMode, data_object, joined_field, render_details, sanitize_for_display, str_field,
-};
+use crate::output::{OutputMode, data_object, joined_field, sanitize_for_display, str_field};
 
 /// Reject a malformed host id, a `--timeout` shorter than `--interval`, or a
 /// bad `--since` before credentials are resolved.
@@ -53,12 +51,14 @@ pub fn hosts_wait(client: &Client, args: &HostWaitArgs, output: OutputMode) -> a
         &mut SystemClock(Instant::now()),
         |progress| match progress {
             // The JSON face stays quiet on stderr until something goes wrong.
-            Progress::Waiting(host) if output == OutputMode::Human => eprintln!(
-                "Waiting for {} to check in (up to {}, every {})...",
-                host_label(id, host),
-                friendly(args.timeout),
-                friendly(args.interval),
-            ),
+            Progress::Waiting(host) if matches!(output, OutputMode::Human | OutputMode::Plain) => {
+                eprintln!(
+                    "Waiting for {} to check in (up to {}, every {})...",
+                    host_label(id, host),
+                    friendly(args.timeout),
+                    friendly(args.interval),
+                )
+            }
             Progress::Waiting(_) => {}
             Progress::Retrying(err) => eprintln!(
                 "note: still waiting; this check failed: {}",
@@ -67,7 +67,10 @@ pub fn hosts_wait(client: &Client, args: &HostWaitArgs, output: OutputMode) -> a
         },
     )?;
     output.emit(&res, |res| {
-        print!("{}", render_checked_in(id, data_object(res, "host")?));
+        print!(
+            "{}",
+            render_checked_in(id, data_object(res, "host")?, output)
+        );
         Ok(())
     })
 }
@@ -270,7 +273,7 @@ fn friendly(d: Duration) -> String {
 }
 
 /// The human view once a host has checked in: who, when, and what it runs.
-fn render_checked_in(requested: &str, host: &Value) -> String {
+fn render_checked_in(requested: &str, host: &Value, output: OutputMode) -> String {
     let meta = &host["metadata"];
     let client = [str_field(meta, "platform"), str_field(meta, "version")]
         .into_iter()
@@ -283,7 +286,7 @@ fn render_checked_in(requested: &str, host: &Value) -> String {
         (c, os) => format!("{c} on {os}"),
     };
     let mut out = format!("{} checked in.\n", host_label(requested, host));
-    out.push_str(&render_details(&[
+    out.push_str(&output.render_details(&[
         ("Last seen", str_field(meta, "lastSeenAt").to_string()),
         ("Client", client),
         ("IP addresses", joined_field(host, "ipAddresses")),
@@ -603,7 +606,7 @@ mod tests {
         let mut host = res["data"].clone();
         host["ipAddresses"] = json!(["100.100.0.12", "fd00::12"]);
         assert_eq!(
-            render_checked_in(ID, &host),
+            render_checked_in(ID, &host, OutputMode::Plain),
             format!(
                 "\"Build Server\" ({ID}) checked in.\n\
                  Last seen:     2026-11-03T01:00:00Z\n\
@@ -616,7 +619,7 @@ mod tests {
     #[test]
     fn checked_in_view_copes_with_a_sparse_host() {
         let host = json!({"name": "\u{1b}", "metadata": {"lastSeenAt": "2026-11-03T01:00:00Z", "os": "ios"}});
-        let out = render_checked_in(ID, &host);
+        let out = render_checked_in(ID, &host, OutputMode::Plain);
         assert!(out.starts_with(&format!("{ID} checked in.\n")), "{out:?}");
         assert!(out.contains("Client:     ios\n"), "{out:?}");
         assert!(!out.contains("IP addresses"), "{out:?}");

@@ -185,14 +185,14 @@ fn current_routes(data: &Value) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
-/// Say which `--remove-rule` specs matched nothing, in human mode only.
+/// Say which `--remove-rule` specs matched nothing, in human or plain mode.
 pub(crate) fn warn_unmatched(
     output: OutputMode,
     flag: &str,
     specs: &[String],
     unmatched: &[usize],
 ) {
-    if output == OutputMode::Human {
+    if matches!(output, OutputMode::Human | OutputMode::Plain) {
         for i in unmatched {
             eprintln!(
                 "warning: no rule matched {flag} \"{}\"",
@@ -216,7 +216,10 @@ pub fn roles_create(
     output.emit(&res, |res| {
         let data = data_object(res, "role")?;
         println!("Created role");
-        print!("{}", render_role(data, &rule_role_names(client, data))?);
+        print!(
+            "{}",
+            render_role(data, &rule_role_names(client, data), output)?
+        );
         Ok(())
     })
 }
@@ -243,7 +246,7 @@ pub fn roles_edit(client: &Client, args: &RoleEditArgs, output: OutputMode) -> a
     // A no-op edit still echoes the role under `--json`, so a script sees
     // the same shape either way; a human just hears nothing happened.
     let updated = match (unchanged, output) {
-        (true, OutputMode::Human) => {
+        (true, OutputMode::Human | OutputMode::Plain) => {
             eprintln!("nothing changed — skipping update");
             return Ok(());
         }
@@ -253,7 +256,10 @@ pub fn roles_edit(client: &Client, args: &RoleEditArgs, output: OutputMode) -> a
     output.emit(&updated, |updated| {
         let data = data_object(updated, "role")?;
         println!("Updated role");
-        print!("{}", render_role(data, &rule_role_names(client, data))?);
+        print!(
+            "{}",
+            render_role(data, &rule_role_names(client, data), output)?
+        );
         Ok(())
     })
 }
@@ -296,7 +302,10 @@ pub fn roles_duplicate(
     output.emit(&created, |created| {
         let data = data_object(created, "role")?;
         println!("Created role, copied from {source}");
-        print!("{}", render_role(data, &rule_role_names(client, data))?);
+        print!(
+            "{}",
+            render_role(data, &rule_role_names(client, data), output)?
+        );
         if still_from_source > 0 {
             if args.retarget_self {
                 eprintln!(
@@ -379,7 +388,7 @@ pub fn tags_create(
         println!("Created tag");
         print!(
             "{}",
-            render_tag(data, name, &rule_role_names(client, data))?
+            render_tag(data, name, &rule_role_names(client, data), output)?
         );
         Ok(())
     })
@@ -414,7 +423,7 @@ pub fn tags_edit(client: &Client, args: &TagEditArgs, output: OutputMode) -> any
         for gone in trimmed(&args.remove_route) {
             let before = routes.len();
             routes.retain(|r| r != gone);
-            if routes.len() == before && output == OutputMode::Human {
+            if routes.len() == before && matches!(output, OutputMode::Human | OutputMode::Plain) {
                 eprintln!("warning: the tag was not subscribed to route \"{gone}\"");
             }
         }
@@ -435,7 +444,7 @@ pub fn tags_edit(client: &Client, args: &TagEditArgs, output: OutputMode) -> any
     }
 
     let updated = match (body.is_empty(), output) {
-        (true, OutputMode::Human) => {
+        (true, OutputMode::Human | OutputMode::Plain) => {
             eprintln!("nothing changed — skipping update");
             return Ok(());
         }
@@ -447,7 +456,7 @@ pub fn tags_edit(client: &Client, args: &TagEditArgs, output: OutputMode) -> any
         println!("Updated tag");
         print!(
             "{}",
-            render_tag(data, name, &rule_role_names(client, data))?
+            render_tag(data, name, &rule_role_names(client, data), output)?
         );
         Ok(())
     })

@@ -13,7 +13,7 @@ use crate::config::{
 };
 use crate::error::{InvalidArgument, ReportedInOutput, error_envelope};
 use crate::keystore;
-use crate::output::{OutputMode, print_json, render_table, sanitize_for_display};
+use crate::output::{OutputMode, print_json, sanitize_for_display};
 
 const API_KEYS_URL: &str = "https://admin.defined.net/settings/api-keys/add";
 
@@ -103,7 +103,7 @@ pub fn auth_login(
                 "keyring_left": keyring_left,
             }),
         )),
-        OutputMode::Human => {
+        OutputMode::Human | OutputMode::Plain => {
             match &key {
                 LoginKey::Keyring(_) => println!(
                     "Saved profile \"{name}\" to {}, with its key in the OS keyring.",
@@ -115,7 +115,7 @@ pub fn auth_login(
                 ),
             }
             print_default_change(previous_default.as_deref(), &auth);
-            print!("{}", render_profiles(&auth));
+            print!("{}", render_profiles(&auth, output));
             Ok(())
         }
     }
@@ -226,7 +226,7 @@ fn profiles_json(auth: &AuthFile, extra: Value) -> Value {
 }
 
 /// The profiles as a table, `*` marking the default.
-fn render_profiles(auth: &AuthFile) -> String {
+fn render_profiles(auth: &AuthFile, output: OutputMode) -> String {
     if auth.profiles.is_empty() {
         return "No profiles. Run `dn auth login` to create one.\n".to_string();
     }
@@ -253,7 +253,7 @@ fn render_profiles(auth: &AuthFile) -> String {
             ]
         })
         .collect();
-    render_table(&["", "PROFILE", "API URL", "KEY"], &rows)
+    output.render_table(&["", "PROFILE", "API URL", "KEY"], &rows)
 }
 
 /// Reject an `--api-url` that can't be an API base before anything is saved.
@@ -472,8 +472,8 @@ pub fn auth_list(output: OutputMode) -> anyhow::Result<()> {
     let auth = AuthFile::load()?;
     match output {
         OutputMode::Json => print_json(&profiles_json(&auth, Value::Null)),
-        OutputMode::Human => {
-            print!("{}", render_profiles(&auth));
+        OutputMode::Human | OutputMode::Plain => {
+            print!("{}", render_profiles(&auth, output));
             Ok(())
         }
     }
@@ -497,13 +497,13 @@ pub fn auth_switch(args: &AuthSwitchArgs, output: OutputMode) -> anyhow::Result<
             &auth,
             json!({ "ok": true, "auth_path": path }),
         )),
-        OutputMode::Human => {
+        OutputMode::Human | OutputMode::Plain => {
             if previous_default.as_deref() == Some(args.name.as_str()) {
                 println!("\"{}\" is already the default profile.", args.name);
             } else {
                 print_default_change(previous_default.as_deref(), &auth);
             }
-            print!("{}", render_profiles(&auth));
+            print!("{}", render_profiles(&auth, output));
             Ok(())
         }
     }
@@ -582,7 +582,7 @@ pub fn auth_logout(
                 "keyring_left": keyring_left,
             }),
         )),
-        OutputMode::Human => {
+        OutputMode::Human | OutputMode::Plain => {
             match (&profile, removed) {
                 (Some(name), _) => println!("Removed profile \"{name}\"."),
                 (None, true) => println!("Removed {}.", path.display()),
@@ -593,7 +593,7 @@ pub fn auth_logout(
             }
             print_default_change(previous_default.as_deref(), &auth);
             if !auth.profiles.is_empty() {
-                print!("{}", render_profiles(&auth));
+                print!("{}", render_profiles(&auth, output));
             }
             Ok(())
         }
