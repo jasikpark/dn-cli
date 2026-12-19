@@ -671,7 +671,7 @@ source; the human output notes how many such rules there are.
 hosts reach each other the way the source's do. If the source has a rule or
 field `dn` doesn't understand, nothing is
 created. Key permissions: `roles:read` and `roles:create`, plus
-`roles:update` when the copy has a `from=self` rule (see below). Names must be
+`roles:update` when the copy has a `from=self` rule (see above). Names must be
 unique (`ERR_DUPLICATE_VALUE` otherwise) and 1–50 characters.
 
 ### Delete a role — `dn role delete`

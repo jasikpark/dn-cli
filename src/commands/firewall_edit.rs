@@ -267,14 +267,19 @@ pub fn roles_duplicate(
     let res = client.get_role(source_id)?;
     let data = data_object(&res, "role")?;
     let mut copied = current_rules(data)?.clone();
+    let mut edits = rule_edits(Holder::Role, &args.rules)?;
     let from_source = |r: &Value| r["allowedRoleID"].as_str() == Some(source_id);
     if args.retarget_self {
-        for rule in copied.iter_mut().filter(|r| from_source(r)) {
+        for rule in copied
+            .iter_mut()
+            .chain(&mut edits.remove)
+            .filter(|r| from_source(r))
+        {
             rule["allowedRoleID"] = json!(SELF_ROLE);
         }
     }
 
-    let (rules, unmatched) = apply_rule_edits(&copied, &rule_edits(Holder::Role, &args.rules)?);
+    let (rules, unmatched) = apply_rule_edits(&copied, &edits);
     warn_unmatched(output, "--remove-rule", &args.rules.remove_rule, &unmatched);
     let description = match &args.description {
         Some(d) => d.trim(),
@@ -293,15 +298,17 @@ pub fn roles_duplicate(
         println!("Created role, copied from {source}");
         print!("{}", render_role(data, &rule_role_names(client, data))?);
         if still_from_source > 0 {
-            let hint = if args.retarget_self {
-                ""
+            if args.retarget_self {
+                eprintln!(
+                    "note: {still_from_source} rule(s) allow traffic from {source_id}, not from \
+                     the new role."
+                );
             } else {
-                " Pass --retarget-self to point them at the new role instead."
-            };
-            eprintln!(
-                "note: {still_from_source} rule(s) still allow traffic from {source_id}, not from \
-                 the new role.{hint}"
-            );
+                eprintln!(
+                    "note: {still_from_source} rule(s) still allow traffic from {source_id}, not \
+                     from the new role. Pass --retarget-self to point them at the new role instead."
+                );
+            }
         }
         Ok(())
     })

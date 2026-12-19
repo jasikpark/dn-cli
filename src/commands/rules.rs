@@ -146,8 +146,11 @@ fn parse_rule_spec_inner(
                 validate_ipv4_cidr("local=", value)?;
                 local_cidr = Some(value.to_string());
             }
-            "from" if value == SELF_ROLE && !allow_self => {
-                bail!("from=self only works in a role's own rules");
+            "from" if value.eq_ignore_ascii_case(SELF_ROLE) => {
+                if !allow_self {
+                    bail!("from=self only works in a role's own rules");
+                }
+                role = json!(SELF_ROLE);
             }
             "from" => {
                 validate_id("role", value).map_err(|e| anyhow!("from=: {e}"))?;
@@ -312,13 +315,17 @@ mod tests {
 
     #[test]
     fn from_self_is_kept_for_a_role_and_refused_elsewhere() {
-        let mut rules = vec![parse_role_rule_spec("tcp/22,from=self").unwrap()];
-        assert!(allows_self(&rules[0]));
-        resolve_self(&mut rules, "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
-        assert_eq!(rules[0]["allowedRoleID"], "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+        for spec in ["tcp/22,from=self", "tcp/22,from=SELF", "tcp/22,from=Self"] {
+            let mut rules = vec![parse_role_rule_spec(spec).unwrap()];
+            assert!(allows_self(&rules[0]), "{spec}");
+            resolve_self(&mut rules, "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+            assert_eq!(rules[0]["allowedRoleID"], "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+        }
         for err in [
             parse_rule_spec("tcp/22,from=self"),
+            parse_rule_spec("tcp/22,from=SELF"),
             parse_route_rule_spec("tcp/22,local=10.0.0.0/8,from=self"),
+            parse_route_rule_spec("tcp/22,local=10.0.0.0/8,from=Self"),
         ] {
             assert!(
                 err.unwrap_err()

@@ -492,11 +492,50 @@ fn retarget_self_does_not_suggest_itself() {
     );
     assert!(out.status.success(), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("1 rule(s) still allow traffic from"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("1 rule(s) allow traffic from"), "{stderr}");
     assert!(!stderr.contains("Pass --retarget-self"), "{stderr}");
+}
+
+#[test]
+fn retarget_self_remove_rule_matches_source_id_or_self() {
+    for remove_spec in [
+        "tcp/5432,from=role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+        "tcp/5432,from=self",
+    ] {
+        let (url, seen) = serve_by_method(ROLE_SELF, CREATED_ROLE);
+        let out = dn(
+            &url,
+            &[
+                "role",
+                "duplicate",
+                "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+                "DB cluster B",
+                "--retarget-self",
+                "--remove-rule",
+                remove_spec,
+            ],
+        );
+        assert!(out.status.success(), "{remove_spec}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !stderr.contains("no rule matched"),
+            "{remove_spec}: {stderr}"
+        );
+        let seen = requests(&seen);
+        // With the only self-rule removed, a single POST suffices (no PUT).
+        assert_eq!(seen.len(), 2, "{remove_spec}: {seen:?}");
+        assert_eq!(
+            seen[1].2["firewallRules"],
+            json!([rule(
+                "TCP",
+                Some((22, 22)),
+                Some("role-4422IV4X6SJS6PO5PWQUEOLXAE"),
+                None,
+                "ssh from admins"
+            )]),
+            "{remove_spec}"
+        );
+    }
 }
 
 #[test]

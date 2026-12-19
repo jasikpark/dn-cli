@@ -465,7 +465,7 @@ pub struct RoleDuplicateArgs {
     /// Point copied rules that allow traffic from the source role at the new
     /// role instead, so the new role's hosts reach each other the way the
     /// source's do. Without it they keep allowing the source role.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "clear_rules")]
     pub retarget_self: bool,
     #[command(flatten)]
     pub rules: RuleEditArgs,
@@ -1667,5 +1667,23 @@ mod tests {
         assert!(log_duration("10m 1s").is_err());
         assert!(log_duration("1.5s").is_err());
         assert!(log_duration("0s").is_err());
+    }
+
+    #[test]
+    fn role_duplicate_retarget_self_conflicts_with_clear_rules() {
+        assert_eq!(
+            Cli::try_parse_from([
+                "dn",
+                "role",
+                "duplicate",
+                "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+                "Copy",
+                "--retarget-self",
+                "--clear-rules",
+            ])
+            .err()
+            .map(|e| e.kind()),
+            Some(clap::error::ErrorKind::ArgumentConflict)
+        );
     }
 }
