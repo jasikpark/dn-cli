@@ -192,7 +192,7 @@ pub(crate) fn warn_unmatched(
     specs: &[String],
     unmatched: &[usize],
 ) {
-    if matches!(output, OutputMode::Human | OutputMode::Plain) {
+    if output != OutputMode::Json {
         for i in unmatched {
             eprintln!(
                 "warning: no rule matched {flag} \"{}\"",
@@ -423,7 +423,7 @@ pub fn tags_edit(client: &Client, args: &TagEditArgs, output: OutputMode) -> any
         for gone in trimmed(&args.remove_route) {
             let before = routes.len();
             routes.retain(|r| r != gone);
-            if routes.len() == before && matches!(output, OutputMode::Human | OutputMode::Plain) {
+            if routes.len() == before && output != OutputMode::Json {
                 eprintln!("warning: the tag was not subscribed to route \"{gone}\"");
             }
         }

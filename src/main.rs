@@ -282,7 +282,7 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
 /// never mistaken for the real thing.
 fn api_client(cli: &Cli) -> anyhow::Result<Client> {
     let config = Config::load(cli.profile.as_deref())?;
-    if matches!(cli.output_mode(), OutputMode::Human | OutputMode::Plain)
+    if cli.output_mode() != OutputMode::Json
         && let Some(note) = config.non_default_url_note()
     {
         eprintln!("{note}");

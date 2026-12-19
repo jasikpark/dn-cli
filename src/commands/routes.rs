@@ -303,9 +303,7 @@ pub fn routes_edit(
         current_entries.clone()
     };
     for gone in args.remove_cidr.iter().map(|c| c.trim()) {
-        if entries.shift_remove(gone).is_none()
-            && matches!(output, OutputMode::Human | OutputMode::Plain)
-        {
+        if entries.shift_remove(gone).is_none() && output != OutputMode::Json {
             eprintln!("warning: the route does not carry CIDR \"{gone}\"");
         }
     }

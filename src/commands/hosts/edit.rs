@@ -90,7 +90,7 @@ pub fn hosts_edit(client: &Client, args: &HostEditArgs, output: OutputMode) -> a
         .ok_or_else(|| anyhow!("host response missing 'data'"))?;
 
     let (body, missing_tags) = build_edit_body(data, args)?;
-    if matches!(output, OutputMode::Human | OutputMode::Plain) {
+    if output != OutputMode::Json {
         for tag in &missing_tags {
             eprintln!(
                 "warning: tag \"{}\" was not present on the host",

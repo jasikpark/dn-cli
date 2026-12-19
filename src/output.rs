@@ -458,7 +458,9 @@ pub fn render_details_to_width(rows: &[(&str, String)], max_width: Option<usize>
 }
 
 /// Render sanitized table rows as stacked `HEADER:  value` cards separated by
-/// blank lines, with every card's values aligned in the same column.
+/// blank lines, with every card's values aligned in the same column. A column
+/// with an empty header (such as `auth list`'s `*` default marker) has no label
+/// to stand on, so its value trails the card's first labelled value.
 fn render_cards(headers: &[&str], rows: &[Vec<String>], max_width: usize) -> String {
     let label_width = headers
         .iter()
@@ -476,13 +478,31 @@ fn render_cards(headers: &[&str], rows: &[Vec<String>], max_width: usize) -> Str
     let mut out = String::new();
     let mut emitted_card = false;
     for row in rows {
+        let cells: Vec<(&str, &str)> = headers
+            .iter()
+            .enumerate()
+            .map(|(c, &header)| (header, row.get(c).map_or("", String::as_str)))
+            .filter(|(_, value)| !value.trim().is_empty())
+            .collect();
+        let unlabelled: Vec<&str> = cells
+            .iter()
+            .filter(|(header, _)| header.trim().is_empty())
+            .map(|&(_, value)| value)
+            .collect();
         let mut card = String::new();
-        for (c, &header) in headers.iter().enumerate() {
-            let value = row.get(c).map_or("", String::as_str);
-            if value.trim().is_empty() {
-                continue;
+        let mut first_labelled = true;
+        for &(header, value) in cells.iter().filter(|(h, _)| !h.trim().is_empty()) {
+            if first_labelled && !unlabelled.is_empty() {
+                let value = format!("{value}  {}", unlabelled.join("  "));
+                push_detail_line(&mut card, header, &value, label_width, Some(max_width));
+            } else {
+                push_detail_line(&mut card, header, value, label_width, Some(max_width));
             }
-            push_detail_line(&mut card, header, value, label_width, Some(max_width));
+            first_labelled = false;
+        }
+        if first_labelled && !unlabelled.is_empty() {
+            card.push_str(&unlabelled.join("  "));
+            card.push('\n');
         }
         if !card.is_empty() {
             if emitted_card {
@@ -565,7 +585,8 @@ fn is_comma_list(cell: &str) -> bool {
 }
 
 /// Word-wrap `item` to fit within `max_width` display columns without breaking
-/// any individual whitespace-delimited word.
+/// any individual whitespace-delimited word. Spacing between words on the same
+/// line is kept as written; the run of spaces at a line break is dropped.
 fn wrap_item(item: &str, max_width: usize) -> Vec<String> {
     if display_width(item) <= max_width {
         return vec![item.to_string()];
@@ -573,18 +594,31 @@ fn wrap_item(item: &str, max_width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();
     let mut current_w = 0;
-    for word in item.split_whitespace() {
+    let mut rest = item;
+    while !rest.is_empty() {
+        let gap_end = rest
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(rest.len());
+        let (gap, after_gap) = rest.split_at(gap_end);
+        if after_gap.is_empty() {
+            break;
+        }
+        let word_end = after_gap
+            .find(char::is_whitespace)
+            .unwrap_or(after_gap.len());
+        let (word, after_word) = after_gap.split_at(word_end);
+        rest = after_word;
         let word_w = display_width(word);
+        let gap_w = display_width(gap);
         if current.is_empty() {
             current.push_str(word);
             current_w = word_w;
-        } else if current_w + 1 + word_w <= max_width {
-            current.push(' ');
+        } else if current_w + gap_w + word_w <= max_width {
+            current.push_str(gap);
             current.push_str(word);
-            current_w += 1 + word_w;
+            current_w += gap_w + word_w;
         } else {
-            lines.push(current);
-            current = word.to_string();
+            lines.push(std::mem::replace(&mut current, word.to_string()));
             current_w = word_w;
         }
     }
@@ -1019,6 +1053,43 @@ mod tests {
     mod narrow {
         use super::*;
 
+        #[test]
+        fn cards_put_an_unlabelled_column_beside_the_first_labelled_value() {
+            let headers = ["", "PROFILE", "API URL", "KEY"];
+            let rows = vec![
+                vec![
+                    "*".to_string(),
+                    "default".to_string(),
+                    "https://api.defined.net".to_string(),
+                    "keyring".to_string(),
+                ],
+                vec![
+                    String::new(),
+                    "staging-profile".to_string(),
+                    "https://api.staging.example.com".to_string(),
+                    "op://Vault/Item/credential".to_string(),
+                ],
+            ];
+            assert_eq!(
+                render_table_to_width(&headers, &rows, Some(40)),
+                "PROFILE:  default  *\n\
+                 API URL:  https://api.defined.net\n\
+                 KEY:      keyring\n\
+                 \n\
+                 PROFILE:  staging-profile\n\
+                 API URL:  https://api.staging.example.com\n\
+                 KEY:      op://Vault/Item/credential\n"
+            );
+        }
+
+        #[test]
+        fn wrapping_keeps_spacing_within_a_line() {
+            assert_eq!(
+                wrap_item("Office,  Lab   and   other stuff", 16),
+                ["Office,  Lab", "and   other", "stuff"]
+            );
+        }
+
         fn host_rows() -> Vec<Vec<String>> {
             vec![
                 vec![
@@ -1134,25 +1205,6 @@ mod tests {
                  NAME:          Pixel Phone\n\
                  IP ADDRESSES:  100.100.0.39\n\
                  EPHEMERAL:     yes\n"
-            );
-        }
-
-        #[test]
-        fn stacked_cards_handle_empty_header_columns_like_auth_default_marker() {
-            let headers = ["", "PROFILE", "API URL", "KEY"];
-            let rows = vec![vec![
-                "*".to_string(),
-                "work".to_string(),
-                "https://api.defined.net".to_string(),
-                "keyring".to_string(),
-            ]];
-            let out = render_table_to_width(&headers, &rows, Some(35));
-            assert_eq!(
-                out,
-                "*\n\
-                 PROFILE:  work\n\
-                 API URL:  https://api.defined.net\n\
-                 KEY:      keyring\n"
             );
         }
 

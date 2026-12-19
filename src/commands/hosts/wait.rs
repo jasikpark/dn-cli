@@ -51,7 +51,7 @@ pub fn hosts_wait(client: &Client, args: &HostWaitArgs, output: OutputMode) -> a
         &mut SystemClock(Instant::now()),
         |progress| match progress {
             // The JSON face stays quiet on stderr until something goes wrong.
-            Progress::Waiting(host) if matches!(output, OutputMode::Human | OutputMode::Plain) => {
+            Progress::Waiting(host) if output != OutputMode::Json => {
                 eprintln!(
                     "Waiting for {} to check in (up to {}, every {})...",
                     host_label(id, host),
