@@ -586,6 +586,8 @@ human_output! {
         ROLE_ROUTES, &[], &["role", "edit", "role-MCXBVCRC56AF3ZNM57X7BO5JKE", "--add-rule", "icmp", "--remove-rule", "udp/53"];
     role_edit_unchanged: "A role edit that changes nothing skips the update and says so.",
         ROLE_ROUTES, &[], &["role", "edit", "role-MCXBVCRC56AF3ZNM57X7BO5JKE", "--add-rule", "tcp/443,desc=https from anywhere"];
+    role_duplicate: "Duplicated role names its source, shown like role get.",
+        ROLE_ROUTES, &[], &["role", "duplicate", "role-MCXBVCRC56AF3ZNM57X7BO5JKE", "Web servers (hou)", "--add-rule", "icmp"];
     role_delete: "Role delete with --yes names the deleted role.",
         ROLE_ROUTES, &[], &["role", "delete", "role-MCXBVCRC56AF3ZNM57X7BO5JKE", "--yes"];
 

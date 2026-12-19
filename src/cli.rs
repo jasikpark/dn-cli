@@ -409,6 +409,9 @@ pub enum RoleCommand {
     Create(RoleCreateArgs),
     /// Edit a role's description or firewall rules. Roles can't be renamed.
     Edit(RoleEditArgs),
+    /// Create a new role with a copy of another role's description and
+    /// firewall rules, optionally changing them on the way
+    Duplicate(RoleDuplicateArgs),
     /// Delete a role. Asks for confirmation unless --yes is passed.
     Delete(RoleDeleteArgs),
 }
@@ -447,8 +450,30 @@ pub struct RoleEditArgs {
     pub rules: RuleEditArgs,
 }
 
-/// Firewall rule edits shared by `role edit` and `tag edit`. Removes run
-/// before adds, and `--clear-rules --add-rule …` replaces the whole list.
+/// Arguments for `dn role duplicate`. The API has no copy endpoint, so `dn`
+/// reads the source role and creates a new one from it.
+#[derive(Args)]
+pub struct RoleDuplicateArgs {
+    /// Role id (role-…) to copy. Find ids with `dn role list`.
+    pub role_id: String,
+    /// Name for the new role (1–50 characters)
+    pub name: String,
+    /// Use this description instead of the source role's (`--description ""`
+    /// leaves it blank)
+    #[arg(long, value_name = "TEXT")]
+    pub description: Option<String>,
+    /// Point copied rules that allow traffic from the source role at the new
+    /// role instead, so the new role's hosts reach each other the way the
+    /// source's do. Without it they keep allowing the source role.
+    #[arg(long, conflicts_with = "clear_rules")]
+    pub retarget_self: bool,
+    #[command(flatten)]
+    pub rules: RuleEditArgs,
+}
+
+/// Firewall rule edits shared by `role edit`, `role duplicate`, and
+/// `tag edit`. Removes run before adds, and `--clear-rules --add-rule …`
+/// replaces the whole list.
 #[derive(Args, Clone, Debug, Default)]
 pub struct RuleEditArgs {
     /// Add an inbound firewall rule, or update the description of one that
@@ -1642,5 +1667,23 @@ mod tests {
         assert!(log_duration("10m 1s").is_err());
         assert!(log_duration("1.5s").is_err());
         assert!(log_duration("0s").is_err());
+    }
+
+    #[test]
+    fn role_duplicate_retarget_self_conflicts_with_clear_rules() {
+        assert_eq!(
+            Cli::try_parse_from([
+                "dn",
+                "role",
+                "duplicate",
+                "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+                "Copy",
+                "--retarget-self",
+                "--clear-rules",
+            ])
+            .err()
+            .map(|e| e.kind()),
+            Some(clap::error::ErrorKind::ArgumentConflict)
+        );
     }
 }

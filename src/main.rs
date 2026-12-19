@@ -27,7 +27,8 @@ use crate::commands::{
     delete::{DELETE_NEEDS_YES, DeleteConfirmation, delete_confirmation},
     firewall::{roles_delete, roles_get, roles_list, tags_delete, tags_get, tags_list},
     firewall_edit::{
-        roles_create, roles_edit, tags_create, tags_edit, validate_role_create_preflight,
+        roles_create, roles_duplicate, roles_edit, tags_create, tags_edit,
+        validate_role_create_preflight, validate_role_duplicate_preflight,
         validate_role_edit_preflight, validate_tag_create_preflight, validate_tag_edit_preflight,
     },
     hosts::{
@@ -109,6 +110,9 @@ fn preflight(cli: &Cli) -> anyhow::Result<()> {
         Command::Role {
             command: RoleCommand::Edit(args),
         } => validate_role_edit_preflight(args)?,
+        Command::Role {
+            command: RoleCommand::Duplicate(args),
+        } => validate_role_duplicate_preflight(args)?,
         Command::Tag {
             command: TagCommand::Create(args),
         } => validate_tag_create_preflight(args)?,
@@ -244,6 +248,7 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
             RoleCommand::Get(args) => roles_get(&api_client(cli)?, args, output)?,
             RoleCommand::Create(args) => roles_create(&api_client(cli)?, args, output)?,
             RoleCommand::Edit(args) => roles_edit(&api_client(cli)?, args, output)?,
+            RoleCommand::Duplicate(args) => roles_duplicate(&api_client(cli)?, args, output)?,
             RoleCommand::Delete(args) => roles_delete(&api_client(cli)?, args, output)?,
         },
         Command::Tag { command } => match command {

@@ -1,4 +1,5 @@
-//! What `role create` / `role edit` / `tag create` / `tag edit` put on the
+//! What `role create` / `role edit` / `role duplicate` / `tag create` /
+//! `tag edit` put on the
 //! wire: method, path, and JSON body, against a mock that answers every
 //! request with one canned role or tag.
 
@@ -15,6 +16,23 @@ use serde_json::{Value, json};
 type Request = (String, String, Value);
 
 fn serve(body: &'static str) -> (String, Arc<Mutex<Vec<Request>>>) {
+    serve_with(move |_| ("200 OK", body))
+}
+
+/// Like [`serve`], but answers `POST` with `created`, so a test can tell the
+/// new resource's id from the one it was read or copied from.
+fn serve_by_method(
+    body: &'static str,
+    created: &'static str,
+) -> (String, Arc<Mutex<Vec<Request>>>) {
+    serve_with(move |method| ("200 OK", if method == "POST" { created } else { body }))
+}
+
+/// A mock answering each request with the status line and body `respond`
+/// picks for its method.
+fn serve_with(
+    respond: impl Fn(&str) -> (&'static str, &'static str) + Send + 'static,
+) -> (String, Arc<Mutex<Vec<Request>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -45,10 +63,11 @@ fn serve(body: &'static str) -> (String, Arc<Mutex<Vec<Request>>>) {
             let mut parts = request_line.split(' ');
             let method = parts.next().unwrap_or_default().to_string();
             let target = parts.next().unwrap_or_default().to_string();
+            let (status, body) = respond(&method);
             log.lock().unwrap().push((method, target, sent));
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
@@ -217,6 +236,345 @@ fn role_edit_clear_rules_sends_an_empty_list() {
         requests(&seen)[1].2,
         json!({"description": "", "firewallRules": []})
     );
+}
+
+/// A role with one rule allowing traffic from itself, for `role duplicate`.
+const ROLE_SELF: &str = r#"{"data":{"id":"role-MCXBVCRC56AF3ZNM57X7BO5JKE","name":"DB cluster","description":"Postgres",
+  "hostCount":3,"firewallRulesCount":2,"firewallRules":[
+    {"protocol":"TCP","portRange":{"from":5432,"to":5432},"allowedRoleID":"role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+     "allowedTags":null,"description":"replication"},
+    {"protocol":"TCP","portRange":{"from":22,"to":22},"allowedRoleID":"role-4422IV4X6SJS6PO5PWQUEOLXAE",
+     "allowedTags":null,"description":"ssh from admins"}]},"metadata":{}}"#;
+
+#[test]
+fn role_duplicate_reads_the_source_then_posts_a_copy_under_the_new_name() {
+    let (url, seen) = serve(ROLE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            " Web servers (hou) ",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(
+        (seen[0].0.as_str(), seen[0].1.as_str()),
+        ("GET", "/v1/roles/role-MCXBVCRC56AF3ZNM57X7BO5JKE")
+    );
+    assert_eq!(
+        seen[1],
+        (
+            "POST".to_string(),
+            "/v1/roles".to_string(),
+            json!({
+                "name": "Web servers (hou)",
+                "description": "Public HTTP",
+                "firewallRules": [
+                    rule("TCP", Some((443, 443)), None, None, "https from anywhere"),
+                    rule("TCP", Some((22, 22)), Some("role-4422IV4X6SJS6PO5PWQUEOLXAE"), None, "ssh from admins"),
+                ],
+            })
+        )
+    );
+    assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn role_duplicate_applies_description_and_rule_edits_to_the_copy() {
+    let (url, seen) = serve(ROLE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "Web servers (staging)",
+            "--description",
+            "Staging HTTP",
+            "--remove-rule",
+            "tcp/443",
+            "--add-rule",
+            "tcp/8443,desc=staging https",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        requests(&seen)[1].2,
+        json!({
+            "name": "Web servers (staging)",
+            "description": "Staging HTTP",
+            "firewallRules": [
+                rule("TCP", Some((22, 22)), Some("role-4422IV4X6SJS6PO5PWQUEOLXAE"), None, "ssh from admins"),
+                rule("TCP", Some((8443, 8443)), None, None, "staging https"),
+            ],
+        })
+    );
+}
+
+#[test]
+fn role_duplicate_keeps_rules_from_the_source_role_and_says_so() {
+    let (url, seen) = serve(ROLE_SELF);
+    let out = dn(
+        &url,
+        &[
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "DB cluster B",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        requests(&seen)[1].2["firewallRules"][0]["allowedRoleID"],
+        "role-MCXBVCRC56AF3ZNM57X7BO5JKE"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("1 rule(s) still allow traffic from role-MCXBVCRC56AF3ZNM57X7BO5JKE"),
+        "{stderr}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with(
+            "Created role, copied from DB cluster (role-MCXBVCRC56AF3ZNM57X7BO5JKE)\n"
+        )
+    );
+}
+
+/// What the mock answers to `POST /v1/roles`: a new role with no rules yet.
+const CREATED_ROLE: &str = r#"{"data":{"id":"role-SIG63P27J3J7OJN5ICLG3S4NEE","name":"DB cluster B","description":"Postgres",
+  "hostCount":0,"firewallRulesCount":0,"firewallRules":[]},"metadata":{}}"#;
+
+#[test]
+fn role_duplicate_retarget_self_points_copied_self_rules_at_the_new_role() {
+    let (url, seen) = serve_by_method(ROLE_SELF, CREATED_ROLE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "DB cluster B",
+            "--retarget-self",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    let ssh = rule(
+        "TCP",
+        Some((22, 22)),
+        Some("role-4422IV4X6SJS6PO5PWQUEOLXAE"),
+        None,
+        "ssh from admins",
+    );
+    assert_eq!(
+        seen[1],
+        (
+            "POST".to_string(),
+            "/v1/roles".to_string(),
+            json!({"name": "DB cluster B", "description": "Postgres", "firewallRules": [ssh.clone()]})
+        ),
+        "the create leaves out the rule that needs the new id"
+    );
+    assert_eq!(
+        seen[2],
+        (
+            "PUT".to_string(),
+            "/v1/roles/role-SIG63P27J3J7OJN5ICLG3S4NEE".to_string(),
+            json!({"description": "Postgres", "firewallRules": [
+                rule("TCP", Some((5432, 5432)), Some("role-SIG63P27J3J7OJN5ICLG3S4NEE"), None, "replication"),
+                ssh,
+            ]})
+        )
+    );
+}
+
+#[test]
+fn role_create_with_a_from_self_rule_creates_then_adds_it() {
+    let (url, seen) = serve_by_method(ROLE, CREATED_ROLE);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "create",
+            "DB cluster B",
+            "--rule",
+            "tcp/22",
+            "--rule",
+            "tcp/5432,from=self,desc=replication",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let seen = requests(&seen);
+    assert_eq!(
+        seen[0].2["firewallRules"],
+        json!([rule("TCP", Some((22, 22)), None, None, "")])
+    );
+    assert_eq!(seen[1].1, "/v1/roles/role-SIG63P27J3J7OJN5ICLG3S4NEE");
+    assert_eq!(
+        seen[1].2["firewallRules"][1]["allowedRoleID"],
+        "role-SIG63P27J3J7OJN5ICLG3S4NEE"
+    );
+    assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn a_failed_self_rule_write_names_the_created_role_and_keeps_the_api_error() {
+    let (url, seen) = serve_with(|method| match method {
+        "POST" => ("200 OK", CREATED_ROLE),
+        _ => (
+            "403 Forbidden",
+            r#"{"errors":[{"code":"ERR_FORBIDDEN","message":"missing roles:update"}]}"#,
+        ),
+    });
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "create",
+            "DB cluster B",
+            "--rule",
+            "tcp/5432,from=self",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(requests(&seen).len(), 2);
+    let payload: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(payload["status"], 403, "{payload}");
+    assert_eq!(payload["errors"][0]["code"], "ERR_FORBIDDEN");
+    let message = payload["errors"][0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with(
+            "created role role-SIG63P27J3J7OJN5ICLG3S4NEE without its from=self rules"
+        ),
+        "{message}"
+    );
+    assert!(message.ends_with(": missing roles:update"), "{message}");
+}
+
+#[test]
+fn a_created_role_id_that_is_not_an_id_is_never_written_to() {
+    let (url, seen) = serve_by_method(
+        ROLE,
+        r#"{"data":{"id":"role-X/../../hosts","name":"B","description":"","firewallRules":[]},"metadata":{}}"#,
+    );
+    let out = dn(
+        &url,
+        &["role", "create", "B", "--rule", "tcp/5432,from=self"],
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(requests(&seen).len(), 1, "POST only, no PUT");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("created role id"));
+}
+
+#[test]
+fn retarget_self_does_not_suggest_itself() {
+    let (url, _) = serve_by_method(ROLE_SELF, CREATED_ROLE);
+    let out = dn(
+        &url,
+        &[
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "DB cluster B",
+            "--retarget-self",
+            "--add-rule",
+            "tcp/9000,from=role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("1 rule(s) allow traffic from"), "{stderr}");
+    assert!(!stderr.contains("Pass --retarget-self"), "{stderr}");
+}
+
+#[test]
+fn retarget_self_remove_rule_matches_source_id_or_self() {
+    for remove_spec in [
+        "tcp/5432,from=role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+        "tcp/5432,from=self",
+    ] {
+        let (url, seen) = serve_by_method(ROLE_SELF, CREATED_ROLE);
+        let out = dn(
+            &url,
+            &[
+                "role",
+                "duplicate",
+                "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+                "DB cluster B",
+                "--retarget-self",
+                "--remove-rule",
+                remove_spec,
+            ],
+        );
+        assert!(out.status.success(), "{remove_spec}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !stderr.contains("no rule matched"),
+            "{remove_spec}: {stderr}"
+        );
+        let seen = requests(&seen);
+        // With the only self-rule removed, a single POST suffices (no PUT).
+        assert_eq!(seen.len(), 2, "{remove_spec}: {seen:?}");
+        assert_eq!(
+            seen[1].2["firewallRules"],
+            json!([rule(
+                "TCP",
+                Some((22, 22)),
+                Some("role-4422IV4X6SJS6PO5PWQUEOLXAE"),
+                None,
+                "ssh from admins"
+            )]),
+            "{remove_spec}"
+        );
+    }
+}
+
+#[test]
+fn role_edit_from_self_means_the_role_being_edited() {
+    let (url, seen) = serve(ROLE_SELF);
+    let out = dn(
+        &url,
+        &[
+            "--json",
+            "role",
+            "edit",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "--remove-rule",
+            "tcp/5432,from=self",
+            "--add-rule",
+            "udp/5000,from=self",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let rules = &requests(&seen)[1].2["firewallRules"];
+    assert_eq!(rules.as_array().unwrap().len(), 2, "{rules}");
+    assert_eq!(rules[0]["portRange"]["from"], 22);
+    assert_eq!(rules[1]["allowedRoleID"], "role-MCXBVCRC56AF3ZNM57X7BO5JKE");
+}
+
+#[test]
+fn role_duplicate_refuses_to_copy_a_role_it_cannot_read() {
+    let (url, seen) = serve(ROLE_ODD_TAGS);
+    let out = dn(
+        &url,
+        &[
+            "role",
+            "duplicate",
+            "role-57Z5BFA76EDHIYMSBZGZPT4S2A",
+            "Copy",
+        ],
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(requests(&seen).len(), 1, "read only, no POST");
 }
 
 #[test]
@@ -420,9 +778,21 @@ fn a_bad_rule_spec_fails_before_any_request() {
             "tcp/0",
         ],
         vec!["tag", "create", "env:prod", "--rule", "tcp,port=22"],
+        vec!["tag", "create", "env:prod", "--rule", "tcp,from=self"],
+        vec!["tag", "edit", "env:prod", "--add-rule", "tcp,from=self"],
         vec!["tag", "edit", "env:prod", "--remove-rule", "icmp/8"],
         vec!["tag", "edit", "env:prod", "--before", "nocolon"],
         vec!["role", "edit", "role-MCXBVCRC56AF3ZNM57X7BO5JKE"],
+        vec!["role", "duplicate", "role/x", "Copy"],
+        vec!["role", "duplicate", "role-MCXBVCRC56AF3ZNM57X7BO5JKE", " "],
+        vec![
+            "role",
+            "duplicate",
+            "role-MCXBVCRC56AF3ZNM57X7BO5JKE",
+            "Copy",
+            "--add-rule",
+            "tcp/0",
+        ],
         vec![
             "route",
             "create",
