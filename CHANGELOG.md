@@ -1,6 +1,32 @@
 # Changelog
 
 All notable changes to this project are documented here.
+## 0.4.13 (2026-12-19)
+
+### Features
+
+- enable post-quantum TLS key exchange (#212)
+- add create, edit, and delete (#210)
+
+#### Add `--plain` output mode and adapt human views to narrow terminals
+
+Tables and detail views now adapt to the terminal width when stdout is an
+interactive terminal: comma-separated lists (IPs, CIDRs, tags) split onto
+separate lines first, long prose wraps at word boundaries while keeping IDs
+and tokens intact, and tables whose unbroken columns still exceed the
+terminal width switch to stacked `HEADER: value` cards.
+
+Pass `--plain` (mutually exclusive with `--json`) to disable wrapping and
+card fallback and guarantee unwrapped, one-record-per-line output for
+line-oriented scripts. Piped (non-TTY) stdout automatically stays unwrapped
+without needing `--plain`.
+
+#### Add `dn role duplicate`, and `from=self` in role rules
+
+`dn role duplicate <ROLE_ID> <NEW_NAME>` creates a new role with another role's description and firewall rules, so similar hosts can each get their own role without retyping the rules. `--description`, `--add-rule`, `--remove-rule`, and `--clear-rules` change the copy on the way, as on `role edit`. Rules that allow traffic from the source role keep naming the source, unless `--retarget-self` points them at the new role.
+
+Rule specs on `role create`, `role edit`, and `role duplicate` also accept `from=self` for the role itself, matching the Terraform provider's `allowed_role_id = "self"`.
+
 ## 0.4.12 (2026-12-01)
 
 ### Features
